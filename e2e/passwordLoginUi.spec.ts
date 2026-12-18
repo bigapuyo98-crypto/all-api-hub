@@ -73,8 +73,9 @@ for (const mode of [
     let loginPageLoads = 0
     let signedInSessionReads = 0
     await context.route("https://agentrouter.org/api/user/self", (route) => {
-      // The check-in also refreshes account data through the stored bearer.
-      // Count the native page's Cookie/session verification separately.
+      // 单独统计页面 Cookie/会话读取的 /api/user/self 次数：
+      // uncaptured-native-login 含 1 次登录态收尾校验，以及 AgentRouter 签到后
+      // 同步账号资料的 2 次读取（self 资料读取 + /api/user/models 后身份复核）。
       if (signedIn && !route.request().headers().authorization)
         signedInSessionReads++
       if (
@@ -434,7 +435,7 @@ for (const mode of [
     expect(agreementAcceptances).toBe(mode.endsWith("-agreement") ? 1 : 0)
     expect(logouts).toBe(mode === "shared-session" ? 1 : 0)
     expect(interruptedObservation).toBe(mode === "second-factor")
-    if (mode === "uncaptured-native-login") expect(signedInSessionReads).toBe(1)
+    if (mode === "uncaptured-native-login") expect(signedInSessionReads).toBe(3)
     await expect
       .poll(
         () =>
