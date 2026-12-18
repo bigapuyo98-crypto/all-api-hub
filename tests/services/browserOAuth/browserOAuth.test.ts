@@ -10,6 +10,9 @@ import {
   BROWSER_OAUTH_REQUEST_FAILURE_REASONS,
   BROWSER_OAUTH_STATUS,
 } from "~/constants/browserOAuth"
+import { RuntimeActionIds } from "~/constants/runtimeActions"
+import { SITE_TYPES } from "~/constants/siteType"
+import { loginAccount } from "~/services/accountLogin"
 import { createBrowserPasswordContext } from "~/services/accountLogin/browserPassword"
 import {
   PASSWORD_UI_KINDS,
@@ -72,6 +75,8 @@ const browserApi = vi.hoisted(() => ({
   updateTab: vi.fn(),
 }))
 const hasCookieReadPermissionForUrl = vi.hoisted(() => vi.fn())
+const executeMainWorldFunction = vi.hoisted(() => vi.fn())
+vi.mock("~/utils/browser/scripting", () => ({ executeMainWorldFunction }))
 const getPreferences = vi.hoisted(() => vi.fn())
 vi.mock("~/services/browsingContext/tempPage/browserAdapter", () => ({
   waitForTabComplete: vi.fn().mockResolvedValue(undefined),
@@ -171,6 +176,135 @@ const completedTab = {
 }
 
 describe("browser OAuth context", () => {
+  const routerOrigin = "https://agentrouter.org"
+  const authenticated = {
+    status: "authenticated",
+    identity: "17",
+    evidence: { checkedIn: true },
+  }
+  it.each([
+    [routerOrigin, SITE_TYPES.UNKNOWN, "github"],
+    [routerOrigin, SITE_TYPES.ONE_API, "linuxdo"],
+    [origin, SITE_TYPES.NEW_API, "github"],
+    [origin, SITE_TYPES.SUB2API, "github"],
+  ] as const)(
+    "retains authentication after an optional read fails at %s (%s, %s)",
+    async (site_url, site_type, methodId) => {
+      const requestId = "optional-read"
+      const sub2Api = site_type === SITE_TYPES.SUB2API
+      const path = sub2Api
+        ? "/dashboard?all_api_hub_login=" + requestId
+        : "/console/token"
+      browserApi.getTab.mockImplementation(async () => ({
+        ...loginTab,
+        url:
+          site_url + (browserApi.updateTab.mock.calls.length ? path : "/login"),
+      }))
+      browserApi.sendTabMessageWithRetry
+        .mockReset()
+        .mockResolvedValueOnce(
+          site_url === routerOrigin
+            ? { success: true, clientId: "client", state: "state" }
+            : {
+                success: true,
+                authorizationUrl: sub2Api
+                  ? buildSub2ApiOAuthStartUrl(site_url, "github", requestId)
+                  : "https://github.com/login/oauth/authorize?client_id=client&state=state",
+              },
+        )
+        .mockResolvedValueOnce(
+          sub2Api
+            ? { success: true, identity: "17" }
+            : { success: true, userId: "17", checkedIn: true },
+        )
+      const onAuthenticated = vi
+        .fn()
+        .mockRejectedValue(new Error("optional read failed"))
+      const result = await loginAccount({
+        account: { site_url, site_type, account_info: { id: "17" } },
+        methodId,
+        requestId,
+        attended: false,
+        onAuthenticated,
+        bestEffortOnAuthenticated: true,
+      })
+      expect(onAuthenticated).toHaveBeenCalledOnce()
+      expect(onAuthenticated.mock.calls[0]![1]).toMatchObject(
+        sub2Api ? { identity: "17" } : authenticated,
+      )
+      expect(result).toMatchObject({ status: "authenticated", identity: "17" })
+      expect(result).not.toHaveProperty("credential")
+    },
+  )
+
+  it.each([
+    [
+      routerOrigin,
+      SITE_TYPES.UNKNOWN,
+      PASSWORD_UI_KINDS.Ready,
+      RuntimeActionIds.ContentNewApiPasswordUi,
+    ],
+    [
+      routerOrigin,
+      SITE_TYPES.NEW_API,
+      PASSWORD_UI_KINDS.Fallback,
+      RuntimeActionIds.ContentNewApiPasswordLogin,
+    ],
+    [
+      origin,
+      SITE_TYPES.SUB2API,
+      PASSWORD_UI_KINDS.Fallback,
+      RuntimeActionIds.ContentSub2ApiPasswordLogin,
+    ],
+  ] as const)(
+    "retains the verified password login at %s (%s, %s) when an optional read fails",
+    async (site_url, site_type, kind, action) => {
+      const native = kind === PASSWORD_UI_KINDS.Ready
+      browserApi.getTab.mockResolvedValue({
+        ...loginTab,
+        url: site_url + "/login",
+      })
+      executeMainWorldFunction
+        .mockReset()
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(authenticated)
+      browserApi.sendTabMessageWithRetry
+        .mockReset()
+        .mockResolvedValueOnce({ kind })
+        .mockResolvedValueOnce(
+          native ? { kind: PASSWORD_UI_KINDS.Submitted } : authenticated,
+        )
+      const onAuthenticated = vi
+        .fn()
+        .mockRejectedValue(new Error("optional read failed"))
+      const result = await loginAccount({
+        account: {
+          site_url,
+          site_type,
+          account_info: { id: "17" },
+          login: {
+            methodId: "password",
+            credentials: { username: "alice", password: "fixture" },
+          },
+        },
+        methodId: "password",
+        requestId: "password-read",
+        attended: false,
+        onAuthenticated,
+        bestEffortOnAuthenticated: true,
+      })
+      expect(
+        browserApi.sendTabMessageWithRetry.mock.calls[1]?.[1],
+      ).toMatchObject({
+        action,
+        ...(native ? { phase: PASSWORD_UI_PHASES.Submit } : {}),
+      })
+      expect(onAuthenticated).toHaveBeenCalledOnce()
+      expect(onAuthenticated.mock.calls[0]![1]).toMatchObject(authenticated)
+      expect(result).toMatchObject({ status: "authenticated", identity: "17" })
+      expect(result).not.toHaveProperty("credential")
+    },
+  )
   it.each([true, false])(
     "isolates failures only for optional authenticated reads (%s)",
     async (bestEffort) => {

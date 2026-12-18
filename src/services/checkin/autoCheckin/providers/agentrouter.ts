@@ -11,6 +11,7 @@ import {
   CHECK_IN_PROVIDER_READINESS_REASONS,
 } from "~/constants/checkIn"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
+import { SITE_TYPES } from "~/constants/siteType"
 import { loginAccount } from "~/services/accountLogin"
 import { resolveAccountLogin } from "~/services/accountLogin/configCodec"
 import { normalizePasswordCredentials } from "~/services/accountLogin/passwordCredentials"
@@ -121,6 +122,42 @@ async function readSnapshotPart(
     : undefined
 }
 
+/** 仅身份校验成功时不更新资料时间，零值和空模型列表仍是有效观测。 */
+async function readAccountSnapshot(
+  session: AccountAuthenticatedSession,
+  target: { origin: string; userId: string },
+  baseline: SiteAccount,
+): Promise<CheckInAccountSync | undefined> {
+  const reply = await readSnapshotPart(session, "self", target)
+  if (!reply) return
+  const fields = readAgentRouterFields(reply)
+  const observedAt = Date.now()
+  const models = await readSnapshotPart(session, "models", target)
+  const availableModels = readAgentRouterModels(models?.models)
+  if (
+    availableModels === undefined &&
+    Object.values(fields).every((value) => value === undefined)
+  )
+    return
+  return {
+    origin: target.origin,
+    userId: target.userId,
+    site_type: baseline.site_type,
+    accountId: baseline.id,
+    expectedGeneration: baseline.balanceRefreshGeneration,
+    observedAt,
+    quota: fields.quota,
+    lifetimeUsedUsd: newApiFinancialAmount(
+      fields.used_quota,
+      target.origin,
+      SITE_TYPES.NEW_API,
+    ).value,
+    lifetimeRequestCount: fields.request_count,
+    userGroup: fields.group,
+    availableModels,
+  }
+}
+
 /** 回调在会话内读取，最终登录结果通过校验后才持久化。 */
 function prepareSync(deps: Dependencies, account: SiteAccount, userId: string) {
   const target = {
@@ -141,26 +178,7 @@ function prepareSync(deps: Dependencies, account: SiteAccount, userId: string) {
         !isSameRemoteAccountEndpoint(baseline, target)
       )
         return
-      const reply = await readSnapshotPart(session, "self", target)
-      if (!reply) return
-      const fields = readAgentRouterFields(reply)
-      snapshot = {
-        ...target,
-        accountId: account.id,
-        expectedGeneration: baseline.balanceRefreshGeneration,
-        observedAt: Date.now(),
-        quota: fields.quota,
-        lifetimeUsedUsd: newApiFinancialAmount(
-          fields.used_quota,
-          target.origin,
-          account.site_type,
-        ).value,
-        lifetimeRequestCount: fields.request_count,
-        userGroup: fields.group,
-        availableModels: undefined,
-      }
-      const models = await readSnapshotPart(session, "models", target)
-      snapshot.availableModels = readAgentRouterModels(models?.models)
+      snapshot = await readAccountSnapshot(session, target, baseline)
     },
     async finish() {
       const outcome = confirmed ?? confirmedCheckIn(account)

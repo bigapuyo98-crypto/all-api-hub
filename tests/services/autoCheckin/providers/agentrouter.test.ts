@@ -222,6 +222,52 @@ describe("AgentRouter login check-in", () => {
     })
     return { ...deps, observeSubmittedAction }
   }
+  it.each(["https://agentrouter.org", "https://ps.air-outer.com"])(
+    "uses USD for cumulative usage on an unclassified account at %s",
+    async (site_url) => {
+      const saved = { ...account(), site_url, site_type: SITE_TYPES.UNKNOWN }
+      const {
+        provider,
+        observeSubmittedAction,
+        saveSnapshot,
+        readAccountBaseline,
+      } = withSession()
+      readAccountBaseline.mockResolvedValueOnce(saved)
+      observeSubmittedAction.mockResolvedValueOnce({
+        ...reply,
+        origin: site_url,
+        used_quota: 750000,
+      })
+      await provider.checkIn(saved, context)
+      expect(saveSnapshot).toHaveBeenCalledWith(
+        expect.objectContaining({ lifetimeUsedUsd: "1.5" }),
+      )
+    },
+  )
+  it("pins the detected site type at the start of the read", async () => {
+    const { provider, observeSubmittedAction, saveSnapshot } = withSession()
+    observeSubmittedAction.mockResolvedValueOnce({ ...reply, group: "team" })
+    await provider.checkIn(
+      { ...account(), site_type: SITE_TYPES.UNKNOWN },
+      context,
+    )
+    expect(saveSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({ site_type: SITE_TYPES.NEW_API }),
+    )
+  })
+  it.each([{ models: [] }, { models: ["demo"] }])(
+    "accepts a models-only observation %j",
+    async ({ models }) => {
+      const { provider, observeSubmittedAction, saveSnapshot } = withSession()
+      observeSubmittedAction
+        .mockResolvedValueOnce(reply)
+        .mockResolvedValueOnce({ ...reply, models })
+      await provider.checkIn(account(), context)
+      expect(saveSnapshot).toHaveBeenCalledWith(
+        expect.objectContaining({ availableModels: models }),
+      )
+    },
+  )
   it.each(["password", "github", "linuxdo"] as const)(
     "synchronizes %s once with verified identity and no exported credentials",
     async (methodId) => {

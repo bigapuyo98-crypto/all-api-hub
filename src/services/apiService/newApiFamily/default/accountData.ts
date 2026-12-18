@@ -18,7 +18,11 @@ import {
   accountBalanceScope,
   accountReportingScope as createAccountReportingScope,
 } from "~/services/accounts/balanceSnapshot"
-import { balancePosition, observeAmount } from "~/services/amounts/balance"
+import {
+  balancePosition,
+  observeAmount,
+  type EvidenceRef,
+} from "~/services/amounts/balance"
 import { parseDecimal, sumDecimals } from "~/services/amounts/decimal"
 import {
   ASSET_KINDS,
@@ -270,6 +274,24 @@ export async function fetchAccountBalance(
   return buildNewApiBalanceObservation(request, value, Date.now())
 }
 
+/** 站点重新识别后，两个适配器的美元记录仍代表同一个钱包。 */
+function replacedWalletSources(source: EvidenceRef, agentRouter: boolean) {
+  const native = {
+    ...source,
+    contractVersion: NEW_API_FINANCIAL_CONTRACT_VERSIONS.NativeQuota,
+  }
+  if (!agentRouter) return [native]
+  const other =
+    source.adapter === SITE_TYPES.ONE_API
+      ? SITE_TYPES.NEW_API
+      : SITE_TYPES.ONE_API
+  return [
+    native,
+    { ...native, adapter: SITE_TYPES.UNKNOWN },
+    { ...source, adapter: other },
+  ]
+}
+
 /** 常规刷新与签到共用同一钱包来源，防止站点识别后重复计入余额。 */
 export function buildNewApiBalanceObservation(
   request: Pick<ApiServiceAccountRequest, "accountId" | "siteType" | "baseUrl">,
@@ -277,16 +299,13 @@ export function buildNewApiBalanceObservation(
   observedAt: number,
 ) {
   const agentRouter = isAgentRouterLoginUrl(request.baseUrl)
-  const adapter =
+  const siteType =
     agentRouter &&
     (!request.siteType || request.siteType === SITE_TYPES.UNKNOWN)
       ? SITE_TYPES.NEW_API
-      : (request.siteType ?? NEW_API_FINANCIAL_ADAPTER)
-  const nativeAmount = newApiFinancialAmount(
-    value,
-    request.baseUrl,
-    request.siteType,
-  )
+      : request.siteType
+  const adapter = siteType ?? NEW_API_FINANCIAL_ADAPTER
+  const nativeAmount = newApiFinancialAmount(value, request.baseUrl, siteType)
   const scope = accountBalanceScope(request)
   const observation = accountBalanceObservation(
     scope,
@@ -315,17 +334,11 @@ export function buildNewApiBalanceObservation(
       NEW_API_FINANCIAL_CONTRACT_VERSIONS.StandardUsd &&
     nativeAmount.value !== undefined
   ) {
-    // Replace the preceding dev representation only after a usable observation.
-    for (const previous of agentRouter
-      ? [adapter, SITE_TYPES.UNKNOWN]
-      : [adapter])
+    const source = observation.balance.positions[0]!.amount.source
+    for (const previous of replacedWalletSources(source, agentRouter))
       observation.balanceRefreshParts.push({
         collectionKey: WALLET_BALANCE_COLLECTION_KEY,
-        source: {
-          ...observation.balance.positions[0]!.amount.source,
-          adapter: previous,
-          contractVersion: NEW_API_FINANCIAL_CONTRACT_VERSIONS.NativeQuota,
-        },
+        source: previous,
         enumeration: FINANCIAL_ENUMERATION.Complete,
         positions: [],
       })

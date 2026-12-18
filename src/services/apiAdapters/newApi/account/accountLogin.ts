@@ -93,6 +93,7 @@ export function createNewApiAccountLogin(
         requestId: request.requestId,
         captureCredential: request.captureCredential,
         onAuthenticated: request.onAuthenticated,
+        bestEffortOnAuthenticated: request.bestEffortOnAuthenticated,
         abortSignal: request.abortSignal,
         ...(request.attended === undefined
           ? {}

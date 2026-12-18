@@ -120,6 +120,15 @@ describe("dailyBatch", () => {
         mockedAccountStorage.markAccountAsSiteCheckedIn,
       ).toHaveBeenCalledWith(account.id, timestamp, expect.anything())
       expect(mockedAccountStorage.refreshAccount).not.toHaveBeenCalled()
+      if (run !== "manual retry")
+        expect(mockedBrowserApi.sendRuntimeMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: RuntimeActionIds.AutoCheckinRunCompleted,
+            runKind: run === "daily" ? "daily" : "retry",
+            updatedAccountIds: [account.id],
+          }),
+          { maxAttempts: 1 },
+        )
     },
   )
 

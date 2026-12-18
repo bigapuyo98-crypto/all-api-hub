@@ -166,6 +166,65 @@ it("does not reserve a generation for profile-only reads and retains missing met
     saved.account_info.syncedProfile,
   )
 })
+it.each(["refresh", "check-in"])(
+  "replaces the unclassified USD wallet after One API detection on %s",
+  async (source) => {
+    const { id, input, read } = await setup()
+    await accountMutations.updateAccountFromCheckInSync({
+      ...input,
+      quota: "1250000",
+    })
+    expect((await read()).account_info.balance?.positions).toMatchObject([
+      { amount: { value: "2.5", source: { adapter: SITE_TYPES.NEW_API } } },
+    ])
+    await accountMutations.updateAccount(
+      id,
+      { site_type: SITE_TYPES.ONE_API },
+      {
+        userTimestampMode: AccountUpdateUserTimestampMode.Touch,
+      },
+    )
+    const current = await read()
+    if (source === "refresh") {
+      const generation = await accountMutations.beginBalanceRefresh(id, current)
+      const fresh = buildNewApiBalanceObservation(
+        { accountId: id, baseUrl: origin, siteType: current.site_type },
+        500000,
+        Date.now(),
+      )
+      await accountMutations.updateAccountFromRefresh(
+        id,
+        { account_info: { balance: fresh.balance } },
+        undefined,
+        current,
+        fresh,
+        generation!,
+      )
+    } else {
+      await accountMutations.updateAccountFromCheckInSync({
+        ...input,
+        site_type: current.site_type,
+        expectedGeneration: current.balanceRefreshGeneration,
+        quota: "500000",
+      })
+    }
+    const wallet = (await read()).account_info.balance
+    expect(wallet?.positions).toHaveLength(1)
+    expect(wallet).toMatchObject({
+      coverage: "complete",
+      positions: [
+        {
+          asset: { code: "USD" },
+          amount: {
+            status: "known",
+            value: "1",
+            source: { adapter: SITE_TYPES.ONE_API },
+          },
+        },
+      ],
+    })
+  },
+)
 it.each([SITE_TYPES.ONE_API, SITE_TYPES.SUB2API])(
   "keeps saved and imported profile data only on supported deployments after detection of %s",
   async (site_type) => {

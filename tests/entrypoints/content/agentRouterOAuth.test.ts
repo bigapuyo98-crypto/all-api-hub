@@ -143,19 +143,25 @@ describe("AgentRouter OAuth content seam", () => {
     })
   })
   it.each([
-    null,
-    {},
-    [null],
-    [" "],
-    [{ model_name: "", name: "other" }],
-    [{ name: "", id: "other" }],
+    { data: null },
+    { data: {} },
+    { data: [null] },
+    { data: [" "] },
+    { data: ["valid", "  "] },
+    { data: [{ model_name: "", name: "other" }] },
+    { data: [{ name: "", id: "other" }] },
   ])(
     "does not interpret malformed models as an empty list (%j)",
-    async (data) => {
-      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-        jsonResponse({ success: true, data }),
-      )
-      await expect(read("models")).resolves.toMatchObject({ success: false })
+    async ({ data }) => {
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(jsonResponse({ success: true, data }))
+        .mockResolvedValueOnce(jsonResponse({ success: true, data: { id: 1 } }))
+      await expect(read("models")).resolves.toEqual({
+        success: false,
+        reason: "request_failed",
+      })
+      expect(fetchMock).toHaveBeenCalledOnce()
     },
   )
   it("accepts an explicitly empty model list", async () => {

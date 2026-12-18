@@ -142,6 +142,7 @@ export const sub2ApiAccountLogin: AccountLoginCapability = {
       abortSignal: request.abortSignal,
       captureCredential: request.captureCredential,
       onAuthenticated: request.onAuthenticated,
+      bestEffortOnAuthenticated: request.bestEffortOnAuthenticated,
       ...(attended === undefined ? {} : { attended }),
     })
     return result.status === BROWSER_LOGIN_STATUS.Authenticated

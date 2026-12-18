@@ -55,6 +55,7 @@ export async function loginSub2ApiWithPassword(
     abortSignal: request.abortSignal,
     captureCredential: request.captureCredential,
     onAuthenticated: request.onAuthenticated,
+    bestEffortOnAuthenticated: request.bestEffortOnAuthenticated,
     ...(request.attended === undefined ? {} : { attended: request.attended }),
   })
 }

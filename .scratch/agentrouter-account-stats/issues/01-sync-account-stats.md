@@ -36,3 +36,25 @@ AgentRouter 主站和已支持镜像完成登录签到后，为同一账号显�
 - node ~/.agents/bin/quality-gate.mjs --base a1886e61f 退出 1。初次覆盖率与变异基线失败，日志 quality.log。最终对 34 个 TypeScript 与 TSX 源码文件单独执行 crapper --threshold 10 --use-existing-coverage，退出 2，178 个函数有分数，其中 34 个达到或超过 10，报告中包括既有共享调用方 runCheckins 104.8；本次新增独立函数最高 9.0。dryer --threshold 0.8 退出 0，报告两组既有相似代码，accountData.ts 第 181–193 行和 registry.ts 第 1249–1266 行分别区分今日指标状态和方法筛选规则，本次未改这四个函数。未为消除既有告警重写全局调度和无关协议。见 artifacts/implementation/{crap,dry}-boundaries.log。
 - mutator --use-existing-coverage --max-workers 1 选中 agentRouterSnapshot.ts，使用提供方和内容脚本两份测试。pnpm exec vitest run 在隔离目录的 wxt prepare 失败，改用 node node_modules/vitest/vitest.mjs run 后其中一套无法解析 /@fs 路径下的 tests/setup.node.ts，两次均退出 2。变异验证未执行，扫描 12 处，实际执行 0 处。见 artifacts/implementation/mutator-{boundaries,direct}.log。质量门未通过，待独立评审核验。
 - 远端非发布构建受阻。公开 fork 的 Actions API 列出 0 条工作流，主会话复核 Actions 已启用，e2e-smoke 与 permission-warnings 均返回 404，CircleCI 未找到项目。当前没有远端运行号和产物。待远端可用且有推送授权后，对候选提交执行既定非发布流程。用户批准仅由本次提交钩子生成临时测试包，执行 Chromium 权限检查。未推送、未发布。
+
+### 2026-12-18 独立评审退回整改与复验
+
+基于 25b79c8e3。仅改 6 个源码、7 个测试文件和本票。下列 r2 日志均在本地 artifacts/implementation。与主会话核对的 src/tests 二进制差异 SHA256 为 a00ed15d8562ed83df841001ceed319d97a0c5df2f0dc563aad970f78b7b804d。
+
+| 评审项 | 处理与验收 |
+| --- | --- |
+| P1 钱包迁移 | default/accountData.ts 第 278、296 行在有效美元观测时退役另一适配器的同源美元仓位。UNKNOWN 识别为 ONE_API 后分别刷新、再次签到均只留一条有效仓位，coverage 为 complete。反向、无读数和其他站点有对照。 |
+| P1 空白模型 | agentRouterOAuth.test.ts 第 145 行按对象参数传入完整数组，预置成功的第二次身份查询，要求 request_failed 且只请求一次。隔离复验命中原存活变异。 |
+| P2 换算范围 | 收窄 v4 共享函数改动。保留 newApiFinancialAmount 对未知类型的原生单位，避免影响密钥编辑和今日统计。主站和镜像在钱包及累计消耗处显式使用已验证的美元协议，500000 对应 1 美元。quotaAsset 与 provider 均有对照。 |
+| P2 通知和登录 | dailyBatch 覆盖每日和自动重试跳过补刷仍发送完成消息与对应账号 ID。browserOAuth 从 loginAccount 经真实适配器执行，模拟浏览器边界，覆盖 GitHub、Linux DO、密码原生和 API 回退。普通 New API OAuth、Sub2API OAuth 和密码均透传可选回调失败隔离设置，默认语义不变。 |
+| P2 身份与时间 | providers/agentrouter.ts 第 126 行绑定读取基线的站点类型。仅身份或全无效字段且模型失败时不写资料、不推进时间。零值与单独成功的空模型列表仍有效。 |
+| P2 存储结果 | 保留 committed、balanceCommitted、conflict 以区分拒写、代际冲突、仅资料提交和余额提交。存储契约测试验证，调度跳过补刷仍只依据签到确认。 |
+| P3 请求次数 | 保留 toLocaleString，准确显示 10,682 等完整计数，避免缩写损失精度。 |
+
+- 红测用 pnpm exec vitest run。钱包与单位 124 通过、4 失败，资料及基线 142 通过、3 失败，收窄换算后 152 通过、3 失败，均退出 1。修复后六文件 209 通过，补反向和模型单独成功样例后 212 通过，均退出 0。见 r2-red-wallet、r2-red-profile、r2-balance-stage、r2-green-wallet-profile、r2-before-refactor。登录定向测试从 4 通过、3 失败、132 未选中，退出 1，到 7 通过、0 失败、132 未选中，退出 0，见 r2-{red,green}-login。
+- 相关回归 `pnpm exec vitest run --reporter=dot tests/entrypoints/content/agentRouterOAuth.test.ts tests/services/accounts/agentRouterCheckInSyncStorage.test.ts tests/services/apiService/newApiFamily/quotaAsset.test.ts tests/services/autoCheckin/providers/agentrouter.test.ts tests/services/autoCheckin/execution/{dailyBatch,agentRouterSync}.test.ts tests/services/autoCheckin/execution/{postRunRefresh,retryBatch}.test.ts tests/services/accountLogin/agentrouterNativeLogin.test.ts tests/services/browserOAuth/browserOAuth.test.ts tests/services/accounts/financialStorageCompatibility.test.ts tests/features/AccountManagement/components/AccountList/rows/BalanceDisplay.test.tsx tests/services/apiService/newApiFamily/authenticatedSession.test.ts tests/services/apiAdapters/newApi/account/{accountLogin,agentRouterAccountLogin}.test.ts tests/services/apiAdapters/sub2api/auth/accountLogin.test.ts` 退出 0，16 文件、702 通过、0 失败、0 跳过，见 r2-focused.log。Node 24.22.2、pnpm 12.6.0。pnpm compile、pnpm knip、pnpm run i18n:extract:ci、pnpm run i18n:status、pnpm run i18n:integrity、pnpm lint、pnpm exec prettier --check 和 git diff --check 均退出 0。knip 1 条配置提示，9 种语言完整，完整性 4 例、定价 58 例通过，lint 0 错误、32 警告，见 r2-static 和 r2-lint。
+- TMPDIR=/private/tmp TZ=UTC node ~/.agents/bin/quality-gate.mjs --base a1886e61f 退出 1。两次内置 vitest run --coverage 全量各 2342 文件、39995 通过、0 失败、14 跳过。crapper 退出 2，47 项中 31 有评分，184 个函数中 37 个既有函数达到或超过 10。新增两函数 3.0 和 5.0，钱包与同步主函数 8.0 和 7.0。较首轮多出的三个既有函数来自本轮三处回调转发文件，未新增条件。dryer 退出 0，扫描 37 项，仍有上述两组既有重复候选。未重写无关函数。见 r2-quality.log 和其指向的 summary.json。
+- 全范围 mutator 退出 2，执行 0 项变异。其 npm test 基线 39994 通过、1 失败、14 跳过，reactDevToolsAuto.test.ts 第 80、363 行在 server.listen(0) 失败。单独 pnpm exec vitest run tests/plugins/reactDevToolsAuto.test.ts 退出 0，27 通过。相同 npm test 复跑退出 0，2342 文件、39995 通过、0 失败、14 跳过，见 r2-plugin-retry、r2-baseline-retry。原失败保留。
+- 主会话隔离运行 mutator --verbose --mutate-all --no-coverage --max-workers 1 复验 agentRouterSnapshot.ts，退出 0，两文件基线 135 通过。10 个有效变异全部检出，原第 34 行变异触发 4 项失败。第 32 行两处生成语法无效，另加括号分别检出。核对主仓库 .scratch/local-retained/agentrouter-account-stats/implementation 下 mutator-r2-candidate*.log 和 guard-r2-final-*.log。
+- 主会话使用 Chromium 开发扩展和模拟接口复查密码、GitHub、Linux DO、空列表、模型失败及钱包迁移。密码首次等待提示超时，复测签到记录和提示通过。核对 artifacts/ui/readback-checked-final2-*.json 和 readback-migration-final2-verified.json，均为单钱包、完整覆盖。Kettu 浏览器展开本地详情核对五项并点击 demo-coder。复制精确值和拒绝访问由 BalanceDisplay 测试断言。未使用线上账号或其他浏览器。
+- 主会话已通过 GitHub API 复核可见 20 条工作流，4 条计划任务为 disabled_fork，取代上一轮零工作流结论。候选提交的远端非发布 CI 由主会话继续核验。本步无远端运行号或产物，不推送、不发 PR、不发布。

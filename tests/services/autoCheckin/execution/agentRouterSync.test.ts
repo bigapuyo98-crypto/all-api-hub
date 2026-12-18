@@ -166,26 +166,45 @@ it.each([
     expect(refreshed === null).toBe(scenario === "balance")
   },
 )
-it("preserves the previous observation time and profile when self is unavailable", async () => {
-  const { id, read, observe, refresh, account } = await setup()
-  await accountMutations.updateAccountFromCheckInSync({
-    accountId: id,
-    origin,
-    site_type: account.site_type,
-    userId: "1",
-    expectedGeneration: account.balanceRefreshGeneration,
-    observedAt: Date.now() - 60000,
-    userGroup: "saved",
-    availableModels: ["saved-model"],
-  })
-  const previous = (await read()).account_info.syncedProfile
-  expect(previous?.userGroup?.value).toBe("saved")
-  observe.mockResolvedValueOnce({ success: false })
-  expect((await run(id)).result.status).toBe("success")
-  expect(observe).toHaveBeenCalledOnce()
-  expect(refresh).not.toHaveBeenCalled()
-  expect((await read()).account_info.syncedProfile).toEqual(previous)
-})
+it.each(["self unavailable", "identity only", "invalid fields"])(
+  "preserves the previous observation time and profile for %s",
+  async (scenario) => {
+    const { id, read, observe, refresh, account } = await setup()
+    await accountMutations.updateAccountFromCheckInSync({
+      accountId: id,
+      origin,
+      site_type: account.site_type,
+      userId: "1",
+      expectedGeneration: account.balanceRefreshGeneration,
+      observedAt: Date.now() - 60000,
+      userGroup: "saved",
+      availableModels: ["saved-model"],
+    })
+    const previous = (await read()).account_info.syncedProfile
+    expect(previous?.userGroup?.value).toBe("saved")
+    observe
+      .mockResolvedValueOnce(
+        scenario === "self unavailable"
+          ? { success: false }
+          : scenario === "identity only"
+            ? reply
+            : {
+                ...reply,
+                quota: "invalid",
+                group: " ",
+                request_count: -1,
+                used_quota: -1,
+              },
+      )
+      .mockResolvedValueOnce({ success: false })
+    expect((await run(id)).result.status).toBe("success")
+    expect(observe).toHaveBeenCalledTimes(
+      scenario === "self unavailable" ? 1 : 2,
+    )
+    expect(refresh).not.toHaveBeenCalled()
+    expect((await read()).account_info.syncedProfile).toEqual(previous)
+  },
+)
 it("shares one login and one synchronization through midnight and attributes the receipt to the confirmation day", async () => {
   vi.useFakeTimers({ toFake: ["Date"] })
   try {
