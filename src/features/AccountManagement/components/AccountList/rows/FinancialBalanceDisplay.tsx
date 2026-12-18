@@ -32,6 +32,7 @@ export interface FinancialBalanceDisplayProps extends FinancialSummaryInput {
   onVisit?: () => void
   subscriptionDetails?: ReactNode
   usageDetails?: ReactNode
+  profileDetails?: ReactNode
   summary?: ReactNode
 }
 

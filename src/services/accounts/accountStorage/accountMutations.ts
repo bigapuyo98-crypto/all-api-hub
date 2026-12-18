@@ -17,6 +17,7 @@ import {
 import {
   hasSameAccountRequestIdentity,
   hasSameCheckInRequestCredentials,
+  isSameRemoteAccountEndpoint,
 } from "~/services/accounts/identity/accountIdentity"
 import { buildAccountRefreshUpdate } from "~/services/accounts/refresh/accountRefreshUpdate"
 import { acceptAccountAllowances } from "~/services/accounts/refresh/allowanceAcceptance"
@@ -32,6 +33,11 @@ import {
   acceptSubscriptionActivation,
   isUnboundSharedChatSummary,
 } from "~/services/accounts/subscriptionActivation"
+import {
+  mergeSyncedProfile,
+  profileForAccount,
+  type CheckInAccountSync,
+} from "~/services/accounts/syncedProfile"
 import { assetIdentity } from "~/services/amounts/assets"
 import {
   balancePositionKey,
@@ -51,6 +57,7 @@ import {
   SCOPE_SELECTION_KINDS,
 } from "~/services/amounts/financialConstants"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
+import { buildNewApiBalanceObservation } from "~/services/apiService/newApiFamily/default/accountData"
 import { getAutoCheckinCandidateMethodIds } from "~/services/checkin/autoCheckin/providers/registry"
 import {
   invalidateCheckInDiscovery,
@@ -300,7 +307,93 @@ function acceptedFinancialSnapshot(
   return undefined
 }
 
+/** 资料读取和写入分别检查账号是否仍属于已验证的部署。 */
+function canSyncProfile(
+  account: SiteAccount | undefined,
+  read: CheckInAccountSync,
+): account is SiteAccount {
+  return (
+    !!account && !account.disabled && isSameRemoteAccountEndpoint(account, read)
+  )
+}
+
+/** 历史记录写入在账号锁外执行，失败不回滚已接纳的余额。 */
+async function captureAcceptedBalance(account: SiteAccount) {
+  try {
+    const prefs = await userPreferences.getPreferences()
+    const info = account.account_info
+    await maybeCaptureDailyBalanceSnapshot({
+      config: prefs.balanceHistory,
+      accountId: account.id,
+      generation: account.balanceRefreshGeneration,
+      balance: info.balance,
+      allowances: info.allowances,
+      settledConsumption: info.settledConsumption,
+      reportedIncome: info.reportedIncome,
+      usage: [
+        ...(info.usage ? [info.usage] : []),
+        ...(info.usageObservations ?? []),
+      ],
+      source: DAILY_BALANCE_HISTORY_CAPTURE_SOURCES.Refresh,
+    })
+  } catch {
+    logger.warn("未能保存每日余额历史")
+  }
+}
+
 class AccountMutations {
+  async updateAccountFromCheckInSync(read: CheckInAccountSync) {
+    const committed = await accountConfigStore.runExclusive(
+      async (transaction) => {
+        const config = await transaction.read()
+        const account = config.accounts.find(
+          (item) => item.id === read.accountId,
+        )
+        if (!canSyncProfile(account, read)) return null
+        if (account.balanceRefreshGeneration !== read.expectedGeneration)
+          return { conflict: true } as const
+        const observation = buildNewApiBalanceObservation(
+          {
+            baseUrl: account.site_url,
+            accountId: account.id,
+            siteType: account.site_type,
+          },
+          read.quota,
+          read.observedAt,
+        )
+        const balanceCommitted = observation.balance.positions.some(
+          (position) => position.amount.status === OBSERVATION_STATUSES.Known,
+        )
+        if (balanceCommitted) {
+          account.account_info.balance = acceptedFinancialSnapshot(
+            account,
+            observation.balance,
+            observation.balanceRefreshParts,
+            true,
+          )
+          account.balanceRefreshGeneration =
+            await transaction.reserveFinancialGeneration(config)
+        }
+        account.account_info.syncedProfile = mergeSyncedProfile(
+          profileForAccount(account),
+          read,
+        )
+        account.updated_at = Date.now()
+        await transaction.write(config)
+        return { account, balanceCommitted }
+      },
+    )
+    if (!committed || "conflict" in committed)
+      return {
+        committed: false,
+        balanceCommitted: false,
+        conflict: !!committed,
+      }
+    if (committed.balanceCommitted)
+      await captureAcceptedBalance(committed.account)
+    return { committed: true, balanceCommitted: committed.balanceCommitted }
+  }
+
   /** Reserves a monotonic generation under the same cross-context account lock. */
   async beginBalanceRefresh(
     id: string,
@@ -546,31 +639,8 @@ class AccountMutations {
         },
         { guard },
       )
-      if (committed.acceptedFinancial) {
-        try {
-          const prefs = await userPreferences.getPreferences()
-          const info = committed.account.account_info
-          await maybeCaptureDailyBalanceSnapshot({
-            config: prefs.balanceHistory,
-            accountId: id,
-            generation: committed.account.balanceRefreshGeneration,
-            balance: info.balance,
-            allowances: info.allowances,
-            settledConsumption: info.settledConsumption,
-            reportedIncome: info.reportedIncome,
-            usage: [
-              ...(info.usage ? [info.usage] : []),
-              ...(info.usageObservations ?? []),
-            ],
-            source: DAILY_BALANCE_HISTORY_CAPTURE_SOURCES.Refresh,
-          })
-        } catch (error) {
-          logger.warn("Failed to capture accepted editor balance", {
-            accountId: id,
-            error,
-          })
-        }
-      }
+      if (committed.acceptedFinancial)
+        await captureAcceptedBalance(committed.account)
       return true
     } catch (error) {
       // A rejected guard is a decided outcome, not a storage failure: the caller

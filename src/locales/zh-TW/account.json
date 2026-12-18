@@ -506,6 +506,9 @@
     "sortMenu": "排序方式",
     "toggleSortOrder": "切換正序/倒序"
   },
+  "messages": {
+    "modelNameCopied": "已複製 {{model}}"
+  },
   "netInflow": {
     "coverage": "可比估算：{{included}}/{{eligible}} 個帳戶",
     "details": "估算依據與涵蓋範圍",
@@ -526,6 +529,17 @@
   },
   "popupOnboarding": {
     "signInHint": "先登入你的 API 站點，再新增帳號，可自動辨識或手動填寫。"
+  },
+  "profile": {
+    "availableModels": "可用模型",
+    "copyModelName": "複製模型名稱 {{model}}",
+    "heading": "帳號資料",
+    "lifetimeConsumption": "歷史累計消耗",
+    "lifetimeRequests": "累計請求次數",
+    "modelsUnavailable": "未取得模型清單",
+    "noAvailableModels": "暫無可用模型",
+    "unavailable": "未取得",
+    "userGroup": "目前使用者群組"
   },
   "refresh": {
     "checkInStatusFailed_other": "其中 {{count}} 個帳號的簽到狀態更新失敗，請重試",

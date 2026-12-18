@@ -64,6 +64,7 @@ export interface RunAccountCheckinOptions {
 export type AccountCheckinExecutionOutcome = {
   result: CheckinAccountResult
   reused?: true
+  skipPostCheckInRefresh?: true
 }
 
 /** Confirmation owns grant-day attribution; observation time still orders result history. */
@@ -300,6 +301,10 @@ export async function executeAccountCheckin(
         : {}),
     })
 
+    const outcome: AccountCheckinExecutionOutcome = { result }
+    if (execution.reused) outcome.reused = true
+    if (providerResult.skipPostCheckInRefresh)
+      outcome.skipPostCheckInRefresh = true
     const completed =
       providerResult.status === CHECKIN_RESULT_STATUS.SUCCESS ||
       providerResult.status === CHECKIN_RESULT_STATUS.ALREADY_CHECKED
@@ -317,7 +322,7 @@ export async function executeAccountCheckin(
         confirmation?.kind === CHECK_IN_CONFIRMATION_KINDS.Unavailable ||
         confirmation?.kind === CHECK_IN_CONFIRMATION_KINDS.Unsupported
       )
-        return { result, ...(execution.reused ? { reused: true } : {}) }
+        return outcome
       let persisted: boolean
       if (confirmation?.kind === CHECK_IN_CONFIRMATION_KINDS.Observed) {
         const observed = confirmation.status
@@ -389,7 +394,7 @@ export async function executeAccountCheckin(
         status: providerResult.status,
         message: providerResult.rawMessage ?? providerResult.messageKey ?? "",
       })
-      return { result, ...(execution.reused ? { reused: true } : {}) }
+      return outcome
     }
 
     logger.warn("Check-in failed", {
@@ -398,7 +403,7 @@ export async function executeAccountCheckin(
       status: providerResult.status,
       message: providerResult.rawMessage ?? providerResult.messageKey ?? "",
     })
-    return { result, ...(execution.reused ? { reused: true } : {}) }
+    return outcome
   } catch (error) {
     const executionFailure =
       error instanceof CheckInExecutionError ? error : null

@@ -18,6 +18,7 @@ import { normalizeManualBalanceUsd } from "~/services/accounts/editing/accountFo
 import {
   coerceAccountIdentity,
   hasSameAccountRequestIdentity,
+  isSameRemoteAccountEndpoint,
 } from "~/services/accounts/identity/accountIdentity"
 import { normalizeAccountTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStats"
 import {
@@ -31,6 +32,7 @@ import {
 } from "~/services/accounts/refresh/balanceAcceptance"
 import { staleUsageSummary } from "~/services/accounts/refresh/usageAcceptance"
 import { readSubscriptionActivation } from "~/services/accounts/subscriptionActivation"
+import { normalizeSyncedProfile } from "~/services/accounts/syncedProfile"
 import {
   ANYROUTER_CONSOLE,
   isAnyRouterConsole,
@@ -76,6 +78,7 @@ import {
 import type { DeepPartial } from "~/types/utils"
 import { deepOverride } from "~/utils"
 import { parseDayKey } from "~/utils/core/dayKey"
+import { tryParseOrigin } from "~/utils/core/urlParsing"
 
 const DEFAULT_ACCOUNT_INFO: AccountInfo = {
   id: "",
@@ -410,6 +413,9 @@ function normalizeAccountInfo(raw: Partial<AccountInfo> | undefined) {
     id: coerceAccountIdentity(merged.id, ""),
     access_token: coerceString(merged.access_token, ""),
     username: coerceString(merged.username, ""),
+    ...(raw?.syncedProfile
+      ? { syncedProfile: normalizeSyncedProfile(raw.syncedProfile) }
+      : {}),
     ...(raw?.allowances === undefined
       ? {}
       : { allowances: accountAllowanceSnapshotSchema.parse(raw.allowances) }),
@@ -764,6 +770,7 @@ export function applySiteAccountUpdates(params: {
     merged.account_info.allowances = params.updates.account_info
       .allowances as AccountInfo["allowances"]
   for (const field of [
+    "syncedProfile",
     "usage",
     "usageObservations",
     "reportedIncome",
@@ -828,6 +835,15 @@ export function applySiteAccountUpdates(params: {
     ).nativePagePath
   }
   const result = normalizeSiteAccount(merged)
+  if (
+    result.account_info.syncedProfile &&
+    !isSameRemoteAccountEndpoint(result, {
+      site_type: normalized.site_type,
+      origin: tryParseOrigin(normalized.site_url) ?? "",
+      userId: normalized.account_info.id,
+    })
+  )
+    delete result.account_info.syncedProfile
   if (!hasSameAccountRequestIdentity(result, normalized)) {
     if (result.account_info.legacyFinancial?.cashflow)
       result.account_info.legacyFinancial = {

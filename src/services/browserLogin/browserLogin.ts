@@ -79,7 +79,7 @@ interface OpenedAuthContext {
   windowId?: number
 }
 
-export interface BrowserLoginInput {
+export interface BrowserLoginInput<Evidence = never> {
   /** Cancels this caller's queued or active login and its owned browser context. */
   abortSignal?: AbortSignal
   expectedIdentity?: string
@@ -92,7 +92,14 @@ export interface BrowserLoginInput {
   attended?: boolean
   sessionMode?: BrowserLoginSessionMode
   captureCredential?: boolean
-  onAuthenticated?: (session: AccountAuthenticatedSession) => Promise<void>
+  onAuthenticated?: (
+    session: AccountAuthenticatedSession,
+    result: Extract<
+      BrowserLoginResult<Evidence>,
+      { status: typeof BROWSER_LOGIN_STATUS.Authenticated }
+    >,
+  ) => Promise<void>
+  bestEffortOnAuthenticated?: boolean
 }
 
 type BrowserLoginProtocolFailureStatus =
@@ -120,7 +127,9 @@ export type BrowserLoginResult<Evidence> =
     }
 
 export interface BrowserLoginContext<Evidence> {
-  authenticate(input: BrowserLoginInput): Promise<BrowserLoginResult<Evidence>>
+  authenticate(
+    input: BrowserLoginInput<Evidence>,
+  ): Promise<BrowserLoginResult<Evidence>>
 }
 
 export interface BrowserLoginContextOptions {
@@ -139,11 +148,6 @@ export interface BrowserLoginSession extends AccountAuthenticatedSession {
     action: string,
     details?:
       Record<string, unknown> | (() => Promise<Record<string, unknown>>),
-  ): Promise<T>
-  /** Reads native post-submission evidence without blocking on page protection. */
-  observeSubmittedAction<T = unknown>(
-    action: string,
-    details?: Record<string, unknown>,
   ): Promise<T>
   /** Provider interaction is outside the account origin and is explicitly scoped. */
   sendAuthorizationAction<T = unknown>(
@@ -340,6 +344,7 @@ async function sendContentMessage<T>(
   requestId: string,
   details: Record<string, unknown> = {},
   abortSignal?: AbortSignal,
+  beforeSend?: () => Promise<void>,
 ): Promise<T> {
   try {
     return await sendTabMessageWithRetry<T>(
@@ -350,12 +355,17 @@ async function sendContentMessage<T>(
         // The shared helper never replays a dispatched action after a lost response.
         maxAttempts: 8,
         delayMs: 400,
+        beforeSend,
         ...(abortSignal ? { abortSignal } : {}),
       },
     )
   } catch (error) {
     abortSignal?.throwIfAborted()
-    if (isMessageReceiverUnavailableError(error)) throw error
+    if (
+      error instanceof BrowserLoginOriginMismatchError ||
+      isMessageReceiverUnavailableError(error)
+    )
+      throw error
     // Once delivery is possible, losing the reply cannot prove the site action failed.
     throw new BrowserLoginResponseError(
       BROWSER_LOGIN_FAILURE_REASONS.NetworkError,
@@ -367,7 +377,7 @@ async function sendContentMessage<T>(
 /** Owns browser lifetime and cleanup; protocols own execution and evidence. */
 async function authenticateBrowserLogin<Evidence>(
   flow: BrowserLoginProtocol<Evidence>,
-  input: BrowserLoginInput,
+  input: BrowserLoginInput<Evidence>,
 ): Promise<BrowserLoginResult<Evidence>> {
   const ownerClosed = new AbortController()
   const cancellation = composeAbortSignals([
@@ -434,6 +444,7 @@ async function authenticateBrowserLogin<Evidence>(
           input.requestId,
           details,
           signal,
+          () => active(() => assertTabOrigin(opened, input.origin)),
         ),
       )
     }
@@ -489,6 +500,10 @@ async function authenticateBrowserLogin<Evidence>(
             input.requestId,
             details,
             signal,
+            () =>
+              active(() =>
+                assertTabOrigin(opened, new URL(authorizationUrl).origin),
+              ),
           ),
         )
       },
@@ -579,10 +594,20 @@ async function authenticateBrowserLogin<Evidence>(
       result = { ...result, credential }
     }
     authenticated = result.status === BROWSER_LOGIN_STATUS.Authenticated
-    if (authenticated && input.onAuthenticated) {
-      await session.assertOrigin()
-      await active(() => input.onAuthenticated!(session))
-      signal?.throwIfAborted()
+    if (
+      result.status === BROWSER_LOGIN_STATUS.Authenticated &&
+      input.onAuthenticated
+    ) {
+      const verified = result
+      const observe = input.onAuthenticated
+      try {
+        await session.assertOrigin()
+        await active(() => observe(session, verified))
+        signal?.throwIfAborted()
+      } catch (error) {
+        if (!input.bestEffortOnAuthenticated) throw error
+        logger.warn("认证后的可选读取失败", { flowId: flow.id })
+      }
     }
     return result
   } catch (error) {
@@ -617,6 +642,7 @@ async function authenticateBrowserLogin<Evidence>(
               input.requestId,
               { origin: input.origin },
               signal,
+              () => assertTabOrigin(cleanupContext, input.origin),
             )
           },
           { timeoutMs: CLEANUP_TIMEOUT_MS },
@@ -647,7 +673,7 @@ const SESSION_WAIT_CANCELLED = Symbol("session-wait-cancelled")
  */
 async function authenticateWithinSessionWait<Evidence>(
   flow: BrowserLoginProtocol<Evidence>,
-  input: BrowserLoginInput,
+  input: BrowserLoginInput<Evidence>,
   sessionWaitTimeoutMs: number,
 ): Promise<BrowserLoginResult<Evidence>> {
   let waitExpired = false

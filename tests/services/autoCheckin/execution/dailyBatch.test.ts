@@ -55,6 +55,74 @@ import {
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
 
 describe("dailyBatch", () => {
+  it.each(["daily", "manual retry", "automatic retry"])(
+    "keeps confirmed session results out of post-check-in refresh on %s",
+    async (run) => {
+      const account = buildSiteAccount({
+        id: "owner",
+        site_type: SITE_TYPES.VELOERA,
+        checkIn: runnableCheckIn(),
+      })
+      mockedAccountStorage.getAllAccounts.mockResolvedValue([account])
+      mockedAccountStorage.getAccountById.mockResolvedValue(account)
+      resolveProviderForTest.mockReturnValue({
+        getReadiness: () => ({ ready: true }),
+      })
+      mockedUserPreferences.getPreferences.mockResolvedValue({
+        autoCheckin: {
+          ...DEFAULT_PREFERENCES.autoCheckin!,
+          globalEnabled: true,
+          notifyUiOnCompletion: true,
+          retryStrategy: {
+            enabled: true,
+            intervalMinutes: 30,
+            maxAttemptsPerDay: 3,
+          },
+        },
+      })
+      const timestamp = Date.now() - 1000
+      schedulerTestState.storedStatus = {
+        retryState: {
+          day: formatLocalDayKey(),
+          pendingAccountIds: [account.id],
+          attemptsByAccount: { [account.id]: 1 },
+        },
+        perAccount: {
+          [account.id]: {
+            accountId: account.id,
+            accountName: "Owner",
+            status: "failed",
+            retryable: true,
+            timestamp: timestamp - 1,
+          },
+        },
+      }
+      mockedMethods.executeSelectedCheckIn.mockResolvedValueOnce({
+        kind: "executed",
+        methodId: AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn,
+        result: { status: "success", skipPostCheckInRefresh: true },
+        confirmation: {
+          kind: "response",
+          observedAt: timestamp,
+          completedAt: timestamp,
+        },
+        completedAt: timestamp,
+        retryable: false,
+      })
+      if (run === "daily")
+        await runCheckinsForTest({ runType: AUTO_CHECKIN_RUN_TYPE.DAILY })
+      else if (run === "manual retry") await retryAccountForTest(account.id)
+      else await (autoCheckinScheduler as any).runRetryCheckins()
+      const result = schedulerTestState.storedStatus.perAccount[account.id]
+      expect(result).toMatchObject({ status: "success", timestamp })
+      expect(result).not.toHaveProperty("skipPostCheckInRefresh")
+      expect(
+        mockedAccountStorage.markAccountAsSiteCheckedIn,
+      ).toHaveBeenCalledWith(account.id, timestamp, expect.anything())
+      expect(mockedAccountStorage.refreshAccount).not.toHaveBeenCalled()
+    },
+  )
+
   it("rechecks a cached Gogogo claim on a daily run because the device cannot establish the server day", async () => {
     const methodId = AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn
     const account = buildSiteAccount({

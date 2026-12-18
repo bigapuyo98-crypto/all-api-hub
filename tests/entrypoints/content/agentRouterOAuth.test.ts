@@ -9,6 +9,7 @@ import {
   handleClearAgentRouterOAuthEvidence,
   handleCompleteAgentRouterOAuth,
   handlePrepareAgentRouterOAuth,
+  handleReadAgentRouterAccountSnapshot,
 } from "~/entrypoints/content/messageHandlers/handlers/agentRouterOAuth"
 import { getDefaultLoggingPreferences } from "~/types/logging"
 import { setLoggingPreferences } from "~/utils/core/logger"
@@ -40,6 +41,132 @@ async function runRequestHandler(
 }
 
 describe("AgentRouter OAuth content seam", () => {
+  const target = {
+    expectedOrigin: "https://agentrouter.org",
+    expectedUserId: "1",
+  }
+  const read = (part: string, expectedOrigin = target.expectedOrigin) =>
+    runRequestHandler(handleReadAgentRouterAccountSnapshot, {
+      ...target,
+      expectedOrigin,
+      part,
+    })
+  it("projects only confirmed account readings and rechecks identity after models", async () => {
+    const user = jsonResponse({
+      success: true,
+      data: {
+        id: 1,
+        quota: 0,
+        used_quota: "250000",
+        request_count: 0,
+        group: " team ",
+        email: "private",
+        access_token: "private",
+      },
+    })
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(user.clone())
+      .mockResolvedValueOnce(
+        jsonResponse({
+          success: true,
+          data: [" a ", "a", { model_name: "b" }, { name: "c" }, { id: "d" }],
+        }),
+      )
+      .mockResolvedValueOnce(user)
+    await expect(read("self")).resolves.toEqual({
+      success: true,
+      origin: target.expectedOrigin,
+      userId: "1",
+      quota: "0",
+      used_quota: "250000",
+      request_count: 0,
+      group: "team",
+    })
+    await expect(read("models")).resolves.toEqual({
+      success: true,
+      origin: target.expectedOrigin,
+      userId: "1",
+      models: ["a", "b", "c", "d"],
+    })
+    expect(
+      fetchMock.mock.calls.map(([url]) => String(url).split("/").at(-1)),
+    ).toEqual(["self", "models", "self"])
+    for (const [, init] of fetchMock.mock.calls)
+      expect(init).toMatchObject({
+        method: "GET",
+        credentials: "include",
+        redirect: "error",
+        headers: { "New-Api-User": "1" },
+      })
+  })
+  it.each(["challenge", "timeout", "denied"])(
+    "keeps %s errors out of model replies",
+    async (reason) => {
+      const fetchMock = vi.spyOn(globalThis, "fetch")
+      if (reason === "timeout")
+        fetchMock.mockRejectedValueOnce(new Error("private"))
+      else
+        fetchMock.mockResolvedValueOnce(
+          reason === "challenge"
+            ? new Response('<meta name="aliyun_waf_aa" content="private">')
+            : Response.json(
+                { success: true, data: ["private"] },
+                { status: 401 },
+              ),
+        )
+      const result = await read("models")
+      expect(result).toMatchObject({ success: false })
+      expect(JSON.stringify(result)).not.toContain("private")
+      expect(fetchMock).toHaveBeenCalledOnce()
+    },
+  )
+  it("fails closed across origins, including the mirror", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+    await expect(
+      read("self", "https://ps.air-outer.com"),
+    ).resolves.toMatchObject({ success: false })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it.each(["self", "models"])("drops %s for another account", async (part) => {
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+    if (part === "models")
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ success: true, data: ["private"] }),
+      )
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ success: true, data: { id: 2, group: "private" } }),
+    )
+    await expect(read(part)).resolves.toEqual({
+      success: false,
+      reason: "identity_mismatch",
+    })
+  })
+  it.each([
+    null,
+    {},
+    [null],
+    [" "],
+    [{ model_name: "", name: "other" }],
+    [{ name: "", id: "other" }],
+  ])(
+    "does not interpret malformed models as an empty list (%j)",
+    async (data) => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        jsonResponse({ success: true, data }),
+      )
+      await expect(read("models")).resolves.toMatchObject({ success: false })
+    },
+  )
+  it("accepts an explicitly empty model list", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: [] }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: { id: 1 } }))
+    await expect(read("models")).resolves.toMatchObject({
+      success: true,
+      models: [],
+    })
+  })
   it("logs the failed preparation step and HTTP status without upstream text", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       Response.json(

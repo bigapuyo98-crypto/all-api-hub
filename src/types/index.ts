@@ -54,8 +54,25 @@ export type HealthStatusCode =
 
 export type AccountIdentity = string
 
+export interface AccountObservedMetric<T> {
+  value: T
+  observedAt: number
+  lastKnown?: boolean
+}
+
+export interface AccountSyncedProfileSnapshot {
+  origin: string
+  userId: AccountIdentity
+  observedAt: number
+  lifetimeUsedUsd?: AccountObservedMetric<string>
+  lifetimeRequestCount?: AccountObservedMetric<number>
+  userGroup?: AccountObservedMetric<string>
+  availableModels?: AccountObservedMetric<string[]>
+}
+
 // 账号基础信息
 export interface AccountInfo {
+  syncedProfile?: AccountSyncedProfileSnapshot
   reportedIncome?: import("~/services/amounts/income").FinancialIncomeFact[]
   allowances?: import("~/services/accounts/allowances").AccountAllowanceSnapshot
   settledConsumption?: import("~/services/amounts/usage").FinancialConsumptionFact[]
@@ -532,6 +549,7 @@ export type TokenUsage = { upload: number; download: number }
 
 // 展示用的站点数据 (兼容当前 UI)
 export interface DisplaySiteData {
+  syncedProfile?: AccountSyncedProfileSnapshot
   referenceConsumption?: import("~/services/accounts/metrics/consumptionProjection").ReferenceCashflow
   referenceIncome?: import("~/services/accounts/metrics/consumptionProjection").ReferenceCashflow
   reportedIncome?: import("~/services/amounts/income").FinancialIncomeFact[]

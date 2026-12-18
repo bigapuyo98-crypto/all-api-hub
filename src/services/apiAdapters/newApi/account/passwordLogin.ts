@@ -47,6 +47,7 @@ export async function loginNewApiWithPassword(
     sessionMode: request.sessionMode,
     captureCredential: request.captureCredential,
     onAuthenticated: request.onAuthenticated,
+    bestEffortOnAuthenticated: request.bestEffortOnAuthenticated,
     abortSignal: request.abortSignal,
     ...(request.attended === undefined ? {} : { attended: request.attended }),
   })

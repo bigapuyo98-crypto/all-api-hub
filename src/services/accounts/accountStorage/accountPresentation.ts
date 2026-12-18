@@ -12,6 +12,7 @@ import {
   hasRecordedCashflowAmount,
   type ReferenceCashflow,
 } from "~/services/accounts/metrics/consumptionProjection"
+import { profileForAccount } from "~/services/accounts/syncedProfile"
 import {
   collectDuplicateAccountNameKeys,
   resolveAccountDisplayName,
@@ -194,6 +195,7 @@ class AccountPresentation {
           ),
         },
         usage: account.account_info.usage,
+        syncedProfile: profileForAccount(account),
         usageObservations: account.account_info.usageObservations,
         subscription: account.account_info.subscription,
         recentUsageRecords: account.account_info.recentUsageRecords,

@@ -537,6 +537,9 @@
     "sortMenu": "Sort by",
     "toggleSortOrder": "Toggle sort order"
   },
+  "messages": {
+    "modelNameCopied": "Copied {{model}}"
+  },
   "netInflow": {
     "coverage": "Comparable estimates: {{included}}/{{eligible}} accounts",
     "details": "Estimate details and coverage",
@@ -557,6 +560,17 @@
   },
   "popupOnboarding": {
     "signInHint": "Sign in to your API site, then add an account using automatic detection or manual entry."
+  },
+  "profile": {
+    "availableModels": "Available models",
+    "copyModelName": "Copy model name {{model}}",
+    "heading": "Account details",
+    "lifetimeConsumption": "Lifetime spending",
+    "lifetimeRequests": "Total requests",
+    "modelsUnavailable": "Could not load models",
+    "noAvailableModels": "No models available",
+    "unavailable": "Unavailable",
+    "userGroup": "User group"
   },
   "refresh": {
     "checkInStatusFailed_one": "Check-in status could not be updated for {{count}} account. Please retry",

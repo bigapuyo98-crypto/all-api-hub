@@ -537,6 +537,9 @@
     "sortMenu": "Sortieren nach",
     "toggleSortOrder": "Sortierreihenfolge wechseln"
   },
+  "messages": {
+    "modelNameCopied": "{{model}} kopiert"
+  },
   "netInflow": {
     "coverage": "Vergleichbare Schätzungen: {{included}}/{{eligible}} Konten",
     "details": "Schätzungsgrundlage und Abdeckung",
@@ -557,6 +560,17 @@
   },
   "popupOnboarding": {
     "signInHint": "Melde dich bei deiner API-Seite an und füge dann ein Konto per automatischer Erkennung oder manuell hinzu."
+  },
+  "profile": {
+    "availableModels": "Verfügbare Modelle",
+    "copyModelName": "Modellnamen {{model}} kopieren",
+    "heading": "Kontodetails",
+    "lifetimeConsumption": "Gesamtausgaben",
+    "lifetimeRequests": "Anfragen insgesamt",
+    "modelsUnavailable": "Modelle konnten nicht geladen werden",
+    "noAvailableModels": "Keine Modelle verfügbar",
+    "unavailable": "Nicht verfügbar",
+    "userGroup": "Benutzergruppe"
   },
   "refresh": {
     "checkInStatusFailed_one": "Der Check-in-Status für {{count}} Konto konnte nicht aktualisiert werden. Bitte erneut versuchen",

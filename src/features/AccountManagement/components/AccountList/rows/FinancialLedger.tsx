@@ -51,6 +51,7 @@ export function FinancialLedger({
   onVisit,
   subscriptionDetails,
   usageDetails,
+  profileDetails,
   currencyType,
   exchangeRate,
   syncedAt,
@@ -192,6 +193,7 @@ export function FinancialLedger({
           {activityNote || t("financial.unavailable")}
         </p>
       )}
+      {profileDetails}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-muted-foreground">
           {ledgerTime > 0 && (

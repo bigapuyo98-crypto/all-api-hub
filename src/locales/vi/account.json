@@ -506,6 +506,9 @@
     "sortMenu": "Sắp xếp theo",
     "toggleSortOrder": "Đổi thứ tự sắp xếp"
   },
+  "messages": {
+    "modelNameCopied": "Đã sao chép {{model}}"
+  },
   "netInflow": {
     "coverage": "Ước tính có thể so sánh: {{included}}/{{eligible}} tài khoản",
     "details": "Cơ sở và phạm vi ước tính",
@@ -526,6 +529,17 @@
   },
   "popupOnboarding": {
     "signInHint": "Đăng nhập vào trang API, sau đó thêm tài khoản bằng cách tự động nhận diện hoặc nhập thủ công."
+  },
+  "profile": {
+    "availableModels": "Mô hình khả dụng",
+    "copyModelName": "Sao chép tên mô hình {{model}}",
+    "heading": "Thông tin tài khoản",
+    "lifetimeConsumption": "Tổng chi phí",
+    "lifetimeRequests": "Tổng số yêu cầu",
+    "modelsUnavailable": "Không lấy được danh sách mô hình",
+    "noAvailableModels": "Không có mô hình khả dụng",
+    "unavailable": "Chưa có dữ liệu",
+    "userGroup": "Nhóm người dùng"
   },
   "refresh": {
     "checkInStatusFailed_other": "Không thể cập nhật trạng thái điểm danh cho {{count}} tài khoản. Vui lòng thử lại",

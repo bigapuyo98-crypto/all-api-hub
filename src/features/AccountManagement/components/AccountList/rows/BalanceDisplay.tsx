@@ -16,6 +16,7 @@ import { getNetInflowReasonLabel } from "~/utils/core/netInflowPresentation"
 import { openAccountBaseUrl } from "~/utils/navigation/sitePages"
 
 import { AccountConsumptionDetails } from "./AccountConsumptionDetails"
+import { AccountProfileDetails } from "./AccountProfileDetails"
 import { renderAccountUsageCounters } from "./accountUsageCounters"
 import {
   FinancialBalanceDisplay,
@@ -121,6 +122,15 @@ const BalanceDisplay: React.FC<BalanceDisplayProps> = React.memo(({ site }) => {
       }
       activitySite={hasUsage ? site : undefined}
       snapshot={site.balanceSnapshot}
+      profileDetails={
+        site.syncedProfile && (
+          <AccountProfileDetails
+            profile={site.syncedProfile}
+            currency={displayCurrency}
+            exchangeRate={site.exchangeRate}
+          />
+        )
+      }
       manual={site.manualBalanceSnapshot}
       allowances={site.allowances}
       disabled={isAccountDisabled}

@@ -2,6 +2,7 @@ import { ACCOUNT_LOGIN_METHODS } from "~/constants/accountLogin"
 import {
   BROWSER_LOGIN_FAILURE_REASONS,
   BROWSER_LOGIN_SESSION_MODES,
+  type BrowserLoginFailureReason,
 } from "~/constants/browserLogin"
 import { BROWSER_OAUTH_STATUS } from "~/constants/browserOAuth"
 import {
@@ -9,36 +10,66 @@ import {
   CHECK_IN_METHOD_DETECTION_OUTCOMES,
   CHECK_IN_PROVIDER_READINESS_REASONS,
 } from "~/constants/checkIn"
+import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { loginAccount } from "~/services/accountLogin"
 import { resolveAccountLogin } from "~/services/accountLogin/configCodec"
 import { normalizePasswordCredentials } from "~/services/accountLogin/passwordCredentials"
 import {
+  isAgentRouterAccount,
   isAgentRouterLoginUrl,
   isAgentRouterSystemName,
 } from "~/services/accountLogin/providers/agentrouter/config"
+import { accountMutations } from "~/services/accounts/accountStorage/accountMutations"
+import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
+import {
+  isSameRemoteAccountEndpoint,
+  normalizeAccountIdentity,
+} from "~/services/accounts/identity/accountIdentity"
+import type { CheckInAccountSync } from "~/services/accounts/syncedProfile"
+import type {
+  AccountAuthenticatedSession,
+  AccountLoginResult,
+} from "~/services/apiAdapters/contracts/accountLogin"
 import {
   fetchAgentRouterPublicStatus,
   type AgentRouterPublicStatusEnvelope,
 } from "~/services/apiService/agentrouter/status"
+import {
+  readAgentRouterFields,
+  readAgentRouterModels,
+} from "~/services/apiService/newApiFamily/oauth/agentRouterSnapshot"
+import { newApiFinancialAmount } from "~/services/apiService/newApiFamily/quotaAsset"
+import { runAbortableTask } from "~/services/apiTransport/abortableTask"
 import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
+import {
+  CHECK_IN_CONFIRMATION_KINDS,
+  withCheckInConfirmation,
+} from "~/services/checkin/autoCheckin/confirmation"
 import {
   AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS,
   createTerminalFailureResult,
 } from "~/services/checkin/autoCheckin/providers/shared"
+import type { SiteAccount } from "~/types"
 import { AuthTypeEnum } from "~/types/auth"
 import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
   getAutoCheckinSkipReasonTranslationKey,
+  type AutoCheckinSkipReason,
 } from "~/types/autoCheckin"
 import { safeRandomUUID } from "~/utils/core/identifier"
+import { isRecord } from "~/utils/core/object"
 
 import type {
   AutoCheckinProvider,
+  AutoCheckinProviderDetectResult,
   AutoCheckinProviderReadContext,
 } from "./contracts"
+import type { AutoCheckinProviderOutcome } from "./types"
 
 interface Dependencies {
+  readAccountBaseline(id: string): Promise<SiteAccount | null>
+  saveSnapshot(snapshot: CheckInAccountSync): Promise<unknown>
   loginAccount: typeof loginAccount
   fetchStatus(
     context: AutoCheckinProviderReadContext,
@@ -46,44 +77,255 @@ interface Dependencies {
   createRequestId(): string
 }
 
-/** Performs login for its check-in result, without accessing account storage. */
+/** 在读取资料前固定归属日，避免跨午夜改变签到记录。 */
+function confirmedCheckIn(account: SiteAccount) {
+  const confirmedAt = Date.now()
+  return withCheckInConfirmation(
+    account,
+    {
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+      messageKey: AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinSuccessful,
+      skipPostCheckInRefresh: true,
+    },
+    { kind: CHECK_IN_CONFIRMATION_KINDS.Response, completedAt: confirmedAt },
+    confirmedAt,
+  )
+}
+
+/** 消息回复是跨上下文输入，必须复核站点和远端用户。 */
+async function readSnapshotPart(
+  session: AccountAuthenticatedSession,
+  part: "self" | "models",
+  target: { origin: string; userId: string },
+) {
+  const raw = await runAbortableTask(
+    () =>
+      session.observeSubmittedAction(
+        RuntimeActionIds.ContentReadAgentRouterAccountSnapshot,
+        {
+          part,
+          expectedOrigin: target.origin,
+          expectedUserId: target.userId,
+        },
+      ),
+    {
+      signals: [session.abortSignal],
+      timeoutMs: part === "self" ? 8000 : 9000,
+    },
+  ).catch(() => undefined)
+  return isRecord(raw) &&
+    raw.success === true &&
+    raw.origin === target.origin &&
+    raw.userId === target.userId
+    ? raw
+    : undefined
+}
+
+/** 回调在会话内读取，最终登录结果通过校验后才持久化。 */
+function prepareSync(deps: Dependencies, account: SiteAccount, userId: string) {
+  const target = {
+    origin: new URL(account.site_url).origin,
+    userId,
+    site_type: account.site_type,
+  }
+  let confirmed: ReturnType<typeof confirmedCheckIn> | undefined
+  let snapshot: CheckInAccountSync | undefined
+  return {
+    async observe(session: AccountAuthenticatedSession, result: VerifiedLogin) {
+      if (!matchesConfirmation(result, userId)) return
+      confirmed = confirmedCheckIn(account)
+      const baseline = await deps.readAccountBaseline(account.id)
+      if (
+        !baseline ||
+        baseline.disabled ||
+        !isSameRemoteAccountEndpoint(baseline, target)
+      )
+        return
+      const reply = await readSnapshotPart(session, "self", target)
+      if (!reply) return
+      const fields = readAgentRouterFields(reply)
+      snapshot = {
+        ...target,
+        accountId: account.id,
+        expectedGeneration: baseline.balanceRefreshGeneration,
+        observedAt: Date.now(),
+        quota: fields.quota,
+        lifetimeUsedUsd: newApiFinancialAmount(
+          fields.used_quota,
+          target.origin,
+          account.site_type,
+        ).value,
+        lifetimeRequestCount: fields.request_count,
+        userGroup: fields.group,
+        availableModels: undefined,
+      }
+      const models = await readSnapshotPart(session, "models", target)
+      snapshot.availableModels = readAgentRouterModels(models?.models)
+    },
+    async finish() {
+      const outcome = confirmed ?? confirmedCheckIn(account)
+      if (snapshot) await deps.saveSnapshot(snapshot).catch(() => undefined)
+      return outcome
+    },
+  }
+}
+
+/** 登录回执与回调都必须证明同一账号已经签到。 */
+function matchesConfirmation(result: VerifiedLogin, userId: string) {
+  return (
+    result.evidence?.checkedIn === true &&
+    normalizeAccountIdentity(result.identity) === userId
+  )
+}
+
+type VerifiedLogin = Extract<
+  AccountLoginResult,
+  { status: typeof BROWSER_OAUTH_STATUS.Authenticated }
+>
+
+const loginFailureReasons: Partial<
+  Record<BrowserLoginFailureReason, AutoCheckinSkipReason>
+> = {
+  [BROWSER_LOGIN_FAILURE_REASONS.VerificationRequired]:
+    AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+  [BROWSER_LOGIN_FAILURE_REASONS.NetworkError]:
+    AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR,
+  [BROWSER_LOGIN_FAILURE_REASONS.InvalidResponse]:
+    AUTO_CHECKIN_SKIP_REASON.SOURCE_UNAVAILABLE,
+  [BROWSER_LOGIN_FAILURE_REASONS.PageUnavailable]:
+    AUTO_CHECKIN_SKIP_REASON.SOURCE_UNAVAILABLE,
+}
+
+/** 不确定的回执仍需保留验证挑战等不可重试原因。 */
+function uncertainResult(
+  reasonCode: AutoCheckinSkipReason = AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+): AutoCheckinProviderOutcome {
+  return {
+    status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+    reasonCode,
+    messageKey: getAutoCheckinSkipReasonTranslationKey(reasonCode),
+  }
+}
+
+/** 会话占用发生在登录前，不能归为凭据失效。 */
+function loginFailure(
+  result: Exclude<AccountLoginResult, VerifiedLogin>,
+): AutoCheckinProviderOutcome {
+  const failureReason = result.reason && loginFailureReasons[result.reason]
+  if (result.status === BROWSER_OAUTH_STATUS.Uncertain)
+    return uncertainResult(failureReason)
+  if (result.status === BROWSER_OAUTH_STATUS.SessionBusy) {
+    return {
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.SESSION_BUSY,
+      messageKey: AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.sessionBusy,
+    }
+  }
+
+  if (failureReason)
+    return createTerminalFailureResult({ reasonCode: failureReason })
+  if (result.status === BROWSER_OAUTH_STATUS.InteractionRequired) {
+    return createTerminalFailureResult({
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+    })
+  }
+  return {
+    status: CHECKIN_RESULT_STATUS.FAILED,
+    reasonCode: AUTO_CHECKIN_SKIP_REASON.UPSTREAM_ERROR,
+    messageKey:
+      result.reason === BROWSER_LOGIN_FAILURE_REASONS.OAuthPreparationFailed
+        ? AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.oauthPreparationFailed
+        : AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinFailed,
+  }
+}
+
+/** 只使用账号明确选择的登录方式，避免自动选中另一个身份。 */
+async function loginForCheckIn(
+  deps: Dependencies,
+  account: SiteAccount,
+  userId: string,
+): Promise<AutoCheckinProviderOutcome> {
+  const login = resolveAccountLogin(account)
+  const provider = login?.methodId
+  if (!provider) {
+    return {
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.LOGIN_PROVIDER_REQUIRED,
+      messageKey:
+        AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.loginProviderRequired,
+    }
+  }
+
+  if (
+    provider === ACCOUNT_LOGIN_METHODS.Password &&
+    !normalizePasswordCredentials(login.credentials)
+  ) {
+    return createTerminalFailureResult({
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+    })
+  }
+
+  const sync = prepareSync(deps, account, userId)
+  const result = await deps.loginAccount({
+    onAuthenticated: sync.observe,
+    bestEffortOnAuthenticated: true,
+    account,
+    methodId: provider,
+    requestId: deps.createRequestId(),
+    sessionMode: BROWSER_LOGIN_SESSION_MODES.Fresh,
+    // Check-in uses the browser's existing identity, even when started
+    // from a visible UI. Interactive sign-in belongs to the login flow.
+    attended: false,
+  })
+  if (result.status !== BROWSER_OAUTH_STATUS.Authenticated)
+    return loginFailure(result)
+  return matchesConfirmation(result, userId) ? sync.finish() : uncertainResult()
+}
+
+/** 只对已知部署发起探测，避免接触无关站点。 */
+async function detectAgentRouter(
+  deps: Dependencies,
+  context: AutoCheckinProviderReadContext,
+): Promise<AutoCheckinProviderDetectResult> {
+  const url = context.account?.site_url ?? context.request?.baseUrl
+  let matched = false
+  if (isAgentRouterLoginUrl(url)) {
+    const status = await deps.fetchStatus(context)
+    matched =
+      status.success === true &&
+      isAgentRouterSystemName(status.data?.system_name)
+  }
+  return {
+    outcome: matched
+      ? CHECK_IN_METHOD_DETECTION_OUTCOMES.Matched
+      : CHECK_IN_METHOD_DETECTION_OUTCOMES.Unsupported,
+    evidence: {
+      source: CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES.Probe,
+      observedAt: context.observedAt,
+    },
+  }
+}
+
+/** 账号身份和站点均匹配时才允许启动登录。 */
 export function createAgentRouterProvider(
   deps: Dependencies,
 ): AutoCheckinProvider {
   return {
     getReadiness(account) {
-      return account.account_info?.id && isAgentRouterLoginUrl(account.site_url)
+      return account.account_info?.id && isAgentRouterAccount(account)
         ? { ready: true }
         : {
             ready: false,
             reason: CHECK_IN_PROVIDER_READINESS_REASONS.AccountDataMissing,
           }
     },
-    async detect(context) {
-      const url = context.account?.site_url ?? context.request?.baseUrl
-      let matched = false
-      // A discovery candidate must not contact unrelated New API deployments.
-      if (isAgentRouterLoginUrl(url)) {
-        const status = await deps.fetchStatus(context)
-        matched =
-          status.success === true &&
-          isAgentRouterSystemName(status.data?.system_name)
-      }
-      return {
-        outcome: matched
-          ? CHECK_IN_METHOD_DETECTION_OUTCOMES.Matched
-          : CHECK_IN_METHOD_DETECTION_OUTCOMES.Unsupported,
-        evidence: {
-          source: CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES.Probe,
-          observedAt: context.observedAt,
-        },
-      }
-    },
+    detect: (context) => detectAgentRouter(deps, context),
     async checkIn(account) {
+      const userId = normalizeAccountIdentity(account.account_info.id)
       if (
         !("site_type" in account) ||
-        !account.account_info?.id ||
-        !isAgentRouterLoginUrl(account.site_url)
+        !userId ||
+        !isAgentRouterAccount(account)
       ) {
         return {
           status: CHECKIN_RESULT_STATUS.FAILED,
@@ -91,114 +333,15 @@ export function createAgentRouterProvider(
           messageKey: AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinFailed,
         }
       }
-      // Never fall back to a default provider: signing in with GitHub for an
-      // account that actually uses another provider would run the wrong OAuth
-      // identity. Fail visibly and let the user select the login method. The
-      // reason code is what keeps the account out of the retry queue: no run can
-      // succeed until the user picks one.
-      const login = resolveAccountLogin(account)
-      const provider = login?.methodId
-      if (!provider) {
-        return {
-          status: CHECKIN_RESULT_STATUS.FAILED,
-          reasonCode: AUTO_CHECKIN_SKIP_REASON.LOGIN_PROVIDER_REQUIRED,
-          messageKey:
-            AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.loginProviderRequired,
-        }
-      }
-
-      if (
-        provider === ACCOUNT_LOGIN_METHODS.Password &&
-        !normalizePasswordCredentials(login?.credentials)
-      ) {
-        return createTerminalFailureResult({
-          reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
-        })
-      }
-
-      // agentrouter.org (verified 2026-09-13) grants the check-in benefit during
-      // a fresh OAuth login. The content handler checks callback/self identity;
-      // the browser context also compares it with this saved account.
-      const result = await deps.loginAccount({
-        account,
-        methodId: provider,
-        requestId: deps.createRequestId(),
-        sessionMode: BROWSER_LOGIN_SESSION_MODES.Fresh,
-        // Check-in uses the browser's existing identity, even when started
-        // from a visible UI. Interactive sign-in belongs to the login flow.
-        attended: false,
-      })
-      const failureReason =
-        result.status === BROWSER_OAUTH_STATUS.Authenticated
-          ? undefined
-          : result.reason === BROWSER_LOGIN_FAILURE_REASONS.VerificationRequired
-            ? AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED
-            : result.reason === BROWSER_LOGIN_FAILURE_REASONS.NetworkError
-              ? AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR
-              : result.reason ===
-                    BROWSER_LOGIN_FAILURE_REASONS.InvalidResponse ||
-                  result.reason ===
-                    BROWSER_LOGIN_FAILURE_REASONS.PageUnavailable
-                ? AUTO_CHECKIN_SKIP_REASON.SOURCE_UNAVAILABLE
-                : undefined
-      if (result.status === BROWSER_OAUTH_STATUS.Uncertain) {
-        // Uncertainty describes the mutation outcome; the cause still decides
-        // whether unattended retries can help. A WAF challenge requires action.
-        const reasonCode =
-          failureReason ?? AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED
-        return {
-          status: CHECKIN_RESULT_STATUS.UNCERTAIN,
-          reasonCode,
-          messageKey: getAutoCheckinSkipReasonTranslationKey(reasonCode),
-        }
-      }
-      if (result.status === BROWSER_OAUTH_STATUS.Authenticated) {
-        return result.evidence?.checkedIn
-          ? {
-              status: CHECKIN_RESULT_STATUS.SUCCESS,
-              messageKey:
-                AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinSuccessful,
-            }
-          : {
-              status: CHECKIN_RESULT_STATUS.UNCERTAIN,
-              reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
-              messageKey: getAutoCheckinSkipReasonTranslationKey(
-                AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
-              ),
-            }
-      }
-
-      // Another login still holds the shared agentrouter.org browser session,
-      // so this attempt never reached the site. Ask for a later retry instead
-      // of reporting an expired login.
-      if (result.status === BROWSER_OAUTH_STATUS.SessionBusy) {
-        return {
-          status: CHECKIN_RESULT_STATUS.FAILED,
-          reasonCode: AUTO_CHECKIN_SKIP_REASON.SESSION_BUSY,
-          messageKey: AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.sessionBusy,
-        }
-      }
-
-      if (failureReason)
-        return createTerminalFailureResult({ reasonCode: failureReason })
-      if (result.status === BROWSER_OAUTH_STATUS.InteractionRequired) {
-        return createTerminalFailureResult({
-          reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
-        })
-      }
-      return {
-        status: CHECKIN_RESULT_STATUS.FAILED,
-        reasonCode: AUTO_CHECKIN_SKIP_REASON.UPSTREAM_ERROR,
-        messageKey:
-          result.reason === BROWSER_LOGIN_FAILURE_REASONS.OAuthPreparationFailed
-            ? AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.oauthPreparationFailed
-            : AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinFailed,
-      }
+      return loginForCheckIn(deps, account, userId)
     },
   }
 }
 
 export const agentRouterProvider = createAgentRouterProvider({
+  readAccountBaseline: (id) => accountQueries.getAccountById(id),
+  saveSnapshot: (snapshot) =>
+    accountMutations.updateAccountFromCheckInSync(snapshot),
   loginAccount,
   fetchStatus: async (context) =>
     await fetchAgentRouterPublicStatus(

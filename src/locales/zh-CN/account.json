@@ -503,6 +503,9 @@
     "sortMenu": "排序方式",
     "toggleSortOrder": "切换正序/倒序"
   },
+  "messages": {
+    "modelNameCopied": "已复制 {{model}}"
+  },
   "netInflow": {
     "coverage": "可比估算：{{included}}/{{eligible}} 个账户",
     "details": "估算依据与覆盖范围",
@@ -523,6 +526,17 @@
   },
   "popupOnboarding": {
     "signInHint": "登录站点后台即可自动识别并添加。集中掌握各站余额与用量变化，开启每日自动打卡，并在全网跨站比对模型价格。"
+  },
+  "profile": {
+    "availableModels": "可用模型",
+    "copyModelName": "复制模型名 {{model}}",
+    "heading": "账号资料",
+    "lifetimeConsumption": "历史累计消耗",
+    "lifetimeRequests": "累计请求次数",
+    "modelsUnavailable": "未获取到模型列表",
+    "noAvailableModels": "暂无可用模型",
+    "unavailable": "未获取",
+    "userGroup": "当前用户分组"
   },
   "refresh": {
     "checkInStatusFailed": "其中 {{count}} 个账号的签到状态更新失败，请重试",

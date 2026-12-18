@@ -51,6 +51,10 @@ function setup() {
     evidence: { checkedIn: true },
   })
   const deps = {
+    readAccountBaseline: vi.fn().mockResolvedValue(account()),
+    saveSnapshot: vi
+      .fn()
+      .mockResolvedValue({ committed: true, balanceCommitted: true }),
     loginAccount: authenticate,
     fetchStatus: vi.fn().mockResolvedValue({
       success: true,
@@ -66,6 +70,14 @@ function setup() {
 }
 
 describe("AgentRouter login check-in", () => {
+  it("refuses a different site type even at a known origin", async () => {
+    const { provider, authenticate } = setup()
+    const site = { ...account(), site_type: SITE_TYPES.SUB2API }
+    await expect(provider.checkIn(site, context)).resolves.toMatchObject({
+      status: "failed",
+    })
+    expect(authenticate).not.toHaveBeenCalled()
+  })
   it("explains that the check-in stopped before third-party authorization", async () => {
     const { provider, authenticate } = setup()
     authenticate.mockResolvedValue({
@@ -169,6 +181,8 @@ describe("AgentRouter login check-in", () => {
         account: saved,
         methodId: "github",
         requestId: "checkin-request",
+        bestEffortOnAuthenticated: true,
+        onAuthenticated: expect.any(Function),
         attended: false,
         sessionMode: "fresh",
       })
@@ -182,9 +196,179 @@ describe("AgentRouter login check-in", () => {
       account: saved,
       methodId: "linuxdo",
       requestId: "checkin-request",
+      bestEffortOnAuthenticated: true,
+      onAuthenticated: expect.any(Function),
       attended: false,
       sessionMode: "fresh",
     })
+  })
+
+  const verified = {
+    status: "authenticated",
+    identity: "1",
+    evidence: { checkedIn: true },
+  }
+  const reply = {
+    origin: "https://agentrouter.org",
+    userId: "1",
+    success: true,
+  }
+  function withSession(result = verified) {
+    const deps = setup()
+    const observeSubmittedAction = vi.fn()
+    deps.authenticate.mockImplementation(async (request) => {
+      await request.onAuthenticated?.({ observeSubmittedAction }, result)
+      return result
+    })
+    return { ...deps, observeSubmittedAction }
+  }
+  it.each(["password", "github", "linuxdo"] as const)(
+    "synchronizes %s once with verified identity and no exported credentials",
+    async (methodId) => {
+      const saved = account()
+      saved.login =
+        methodId === "password"
+          ? { methodId, credentials: { username: "alice", password: "secret" } }
+          : { methodId }
+      const { provider, authenticate, observeSubmittedAction, saveSnapshot } =
+        withSession()
+      observeSubmittedAction
+        .mockResolvedValueOnce({
+          ...reply,
+          quota: 0,
+          used_quota: 750000,
+          request_count: 0,
+          group: "team",
+          access_token: "private",
+        })
+        .mockResolvedValueOnce({
+          ...reply,
+          models: ["a", "b", "a"],
+          cookie: "private",
+        })
+      const result = await provider.checkIn(saved, context)
+      expect(result).toMatchObject({
+        status: "success",
+        skipPostCheckInRefresh: true,
+        confirmation: { kind: "response" },
+      })
+      expect(authenticate).toHaveBeenCalledTimes(1)
+      expect(authenticate.mock.calls[0]![0].captureCredential).toBeUndefined()
+      expect(
+        observeSubmittedAction.mock.calls.map(([, details]) => details.part),
+      ).toEqual(["self", "models"])
+      expect(saveSnapshot).toHaveBeenCalledWith(
+        expect.objectContaining({
+          quota: "0",
+          lifetimeUsedUsd: "1.5",
+          lifetimeRequestCount: 0,
+          userGroup: "team",
+          availableModels: ["a", "b"],
+        }),
+      )
+      expect(JSON.stringify([saveSnapshot.mock.calls, result])).not.toContain(
+        "private",
+      )
+    },
+  )
+  it.each([
+    { ...reply, userId: "2" },
+    { ...reply, origin: "https://ps.air-outer.com" },
+    { success: false },
+    null,
+  ])("stops on an unverified self reply %j", async (data) => {
+    const { provider, observeSubmittedAction, saveSnapshot } = withSession()
+    observeSubmittedAction.mockResolvedValue(data)
+    await expect(provider.checkIn(account(), context)).resolves.toMatchObject({
+      status: "success",
+      skipPostCheckInRefresh: true,
+    })
+    expect(observeSubmittedAction).toHaveBeenCalledTimes(1)
+    expect(saveSnapshot).not.toHaveBeenCalled()
+  })
+  it.each([
+    { ...verified, identity: "2" },
+    { ...verified, evidence: { checkedIn: false } },
+  ])(
+    "does not read after unconfirmed or mismatched authentication",
+    async (result) => {
+      const { provider, observeSubmittedAction } = withSession(result)
+      expect((await provider.checkIn(account(), context)).status).not.toBe(
+        "success",
+      )
+      expect(observeSubmittedAction).not.toHaveBeenCalled()
+    },
+  )
+  it.each([
+    null,
+    { ...account(), disabled: true },
+    { ...account(), site_url: "https://ps.air-outer.com" },
+  ])(
+    "does not collect data for a removed, disabled or rebound account",
+    async (baseline) => {
+      const {
+        provider,
+        readAccountBaseline,
+        observeSubmittedAction,
+        saveSnapshot,
+      } = withSession()
+      readAccountBaseline.mockResolvedValueOnce(baseline)
+      await expect(provider.checkIn(account(), context)).resolves.toMatchObject(
+        { status: "success", skipPostCheckInRefresh: true },
+      )
+      expect(observeSubmittedAction).not.toHaveBeenCalled()
+      expect(saveSnapshot).not.toHaveBeenCalled()
+    },
+  )
+  it.each(["1.00000000000000001", -1, "9007199254740992"])(
+    "rejects a non-integral or unsafe request count %s without losing valid fields",
+    async (request_count) => {
+      const { provider, observeSubmittedAction, saveSnapshot } = withSession()
+      observeSubmittedAction
+        .mockResolvedValueOnce({
+          ...reply,
+          request_count,
+          used_quota: -1,
+          group: " team ",
+        })
+        .mockResolvedValueOnce({ ...reply, userId: "2", models: ["other"] })
+      await provider.checkIn(account(), context)
+      expect(saveSnapshot).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lifetimeRequestCount: undefined,
+          lifetimeUsedUsd: undefined,
+          userGroup: "team",
+          availableModels: undefined,
+        }),
+      )
+    },
+  )
+  it("retains self through a models timeout across midnight and a failed storage write", async () => {
+    vi.useFakeTimers()
+    try {
+      const now = new Date(2026, 11, 17, 23, 59, 58).getTime()
+      vi.setSystemTime(now)
+      const { provider, observeSubmittedAction, saveSnapshot } = withSession()
+      observeSubmittedAction
+        .mockResolvedValueOnce({ ...reply, group: "team" })
+        .mockImplementationOnce(() => new Promise(() => {}))
+      saveSnapshot.mockRejectedValueOnce(new Error("private"))
+      const pending = provider.checkIn(account(), context)
+      await vi.advanceTimersByTimeAsync(9100)
+      await expect(pending).resolves.toMatchObject({
+        status: "success",
+        skipPostCheckInRefresh: true,
+        confirmation: { observedAt: now, completedAt: now },
+      })
+      expect(saveSnapshot).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userGroup: "team",
+          availableModels: undefined,
+        }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it.each([

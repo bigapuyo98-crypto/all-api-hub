@@ -10,6 +10,7 @@ import { SITE_TYPES } from "~/constants/siteType"
 import BalanceDisplay from "~/features/AccountManagement/components/AccountList/rows/BalanceDisplay"
 import { NetInflowEstimateDisplay } from "~/features/AccountManagement/components/NetInflowEstimateDisplay"
 import { buildDevAllowanceStateScenarios } from "~/features/DevPanel/fixtureSiteBalances"
+import toast from "~/lib/notify"
 import enAccount from "~/locales/en/account.json"
 import enBalanceHistory from "~/locales/en/balanceHistory.json"
 import type { AccountData } from "~/services/accounts/accountDataModel"
@@ -250,6 +251,98 @@ vi.mock("~/features/AccountManagement/data/AccountDataContext", () => ({
 }))
 
 describe("BalanceDisplay", () => {
+  it("reopens the persisted account profile and copies the exact model name", async () => {
+    const user = userEvent.setup()
+    const copy = vi.spyOn(navigator.clipboard, "writeText")
+    const success = vi.spyOn(toast, "success")
+    const error = vi.spyOn(toast, "error")
+    const origin = "https://agentrouter.org"
+    const accountId = await accountMutations.addAccount(
+      buildSiteAccount({ site_url: origin, site_type: SITE_TYPES.NEW_API }),
+    )
+    const saved = (await accountQueries.getAccountById(accountId))!
+    await accountMutations.updateAccountFromCheckInSync({
+      accountId,
+      origin,
+      userId: saved.account_info.id,
+      site_type: saved.site_type,
+      expectedGeneration: saved.balanceRefreshGeneration,
+      observedAt: Date.now(),
+      quota: "1500000",
+      lifetimeUsedUsd: "0",
+      lifetimeRequestCount: 0,
+      userGroup: "team",
+      availableModels: ["vendor/model-v2"],
+    })
+    const site = accountPresentation.convertToDisplayData(
+      (await accountQueries.getAccountById(accountId))!,
+    )
+    render(<BalanceDisplay site={site} />)
+    expect(screen.queryByText("vendor/model-v2")).toBeNull()
+    await user.click(
+      screen.getByRole("button", { name: "account:financial.details" }),
+    )
+    const details = within(
+      screen.getByRole("region", { name: "account:financial.details" }),
+    )
+    expect(details.getByText("team")).toBeInTheDocument()
+    expect(details.getByText("$0.00")).toBeInTheDocument()
+    expect(details.getByText("0")).toBeInTheDocument()
+    const model = details.getByRole("button", {
+      name: "account:profile.copyModelName",
+    })
+    await user.click(model)
+    expect(copy).toHaveBeenCalledWith("vendor/model-v2")
+    expect(success).toHaveBeenCalledWith("account:messages.modelNameCopied")
+    copy.mockRejectedValueOnce(new Error("denied"))
+    await user.keyboard("{Enter}")
+    expect(error).toHaveBeenCalledWith("common:feedback.copyFailed")
+  })
+  it.each([true, false])(
+    "distinguishes missing and empty models while marking retained data (%s)",
+    async (empty) => {
+      const observedAt = Date.now() - 100000
+      const site = buildDisplaySiteData({
+        syncedProfile: {
+          origin: "https://agentrouter.org",
+          userId: "1",
+          observedAt,
+          lifetimeRequestCount: {
+            value: 10682,
+            observedAt: observedAt - 60000,
+            lastKnown: true,
+          },
+          availableModels: empty ? { value: [], observedAt } : undefined,
+        },
+      })
+      render(<BalanceDisplay site={site} />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "account:financial.details" }),
+      )
+      expect(
+        screen.getByText(
+          empty
+            ? "account:profile.noAvailableModels"
+            : "account:profile.modelsUnavailable",
+        ),
+      ).toBeInTheDocument()
+      expect(screen.getByText("10,682")).toBeInTheDocument()
+      const heading = screen.getByRole("heading", {
+        name: "account:profile.heading",
+      })
+      expect(heading.parentElement?.querySelector("time")).toHaveAttribute(
+        "datetime",
+        new Date(observedAt).toISOString(),
+      )
+      expect(
+        screen.getByText("account:financial.lastKnown").querySelector("time"),
+      ).toHaveAttribute("datetime", new Date(observedAt - 60000).toISOString())
+      expect(
+        screen.getByText("account:financial.lastKnown"),
+      ).toBeInTheDocument()
+      expect(screen.getAllByText("account:profile.unavailable")).toHaveLength(2)
+    },
+  )
   it("opens the same inline details from today's summary and retries only from there", async () => {
     const user = userEvent.setup()
     const site = buildDisplaySiteData({

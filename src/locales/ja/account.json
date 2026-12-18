@@ -506,6 +506,9 @@
     "sortMenu": "並び替え",
     "toggleSortOrder": "昇順・降順を切り替え"
   },
+  "messages": {
+    "modelNameCopied": "{{model}} をコピーしました"
+  },
   "netInflow": {
     "coverage": "比較可能な推定：{{included}}/{{eligible}} アカウント",
     "details": "推定の根拠と対象範囲",
@@ -526,6 +529,17 @@
   },
   "popupOnboarding": {
     "signInHint": "API サイトにログインしてから、自動検出または手動入力でアカウントを追加してください。"
+  },
+  "profile": {
+    "availableModels": "利用可能なモデル",
+    "copyModelName": "モデル名 {{model}} をコピー",
+    "heading": "アカウント情報",
+    "lifetimeConsumption": "累計消費額",
+    "lifetimeRequests": "累計リクエスト数",
+    "modelsUnavailable": "モデル一覧を取得できませんでした",
+    "noAvailableModels": "利用可能なモデルはありません",
+    "unavailable": "未取得",
+    "userGroup": "ユーザーグループ"
   },
   "refresh": {
     "checkInStatusFailed_other": "{{count}} 件のアカウントのチェックイン状態を更新できませんでした。再試行してください",

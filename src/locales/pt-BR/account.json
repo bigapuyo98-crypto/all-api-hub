@@ -571,6 +571,9 @@
     "sortMenu": "Ordenar por",
     "toggleSortOrder": "Alternar ordem"
   },
+  "messages": {
+    "modelNameCopied": "{{model}} copiado"
+  },
   "netInflow": {
     "coverage": "Estimativas comparáveis: {{included}}/{{eligible}} contas",
     "details": "Base e cobertura da estimativa",
@@ -591,6 +594,17 @@
   },
   "popupOnboarding": {
     "signInHint": "Entre no seu site de API e adicione uma conta por detecção automática ou manualmente."
+  },
+  "profile": {
+    "availableModels": "Modelos disponíveis",
+    "copyModelName": "Copiar nome do modelo {{model}}",
+    "heading": "Dados da conta",
+    "lifetimeConsumption": "Gasto acumulado",
+    "lifetimeRequests": "Total de solicitações",
+    "modelsUnavailable": "Não foi possível obter a lista de modelos",
+    "noAvailableModels": "Nenhum modelo disponível",
+    "unavailable": "Indisponível",
+    "userGroup": "Grupo de usuários"
   },
   "refresh": {
     "checkInStatusFailed_one": "Não foi possível atualizar o status de check-in de {{count}} conta. Tente novamente",

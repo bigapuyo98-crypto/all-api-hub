@@ -24,6 +24,7 @@ const bundle = () => ({
 const session = (sendSiteAction = vi.fn()): AccountAuthenticatedSession => ({
   tabId: 12,
   assertOrigin: vi.fn(),
+  observeSubmittedAction: vi.fn(),
   sendSiteAction,
   navigate: vi.fn(),
   waitForReadyPage: vi.fn(),

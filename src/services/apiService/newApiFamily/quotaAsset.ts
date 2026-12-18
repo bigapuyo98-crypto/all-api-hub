@@ -1,5 +1,6 @@
 import { CURRENCIES } from "~/constants/money"
 import { SITE_TYPES, type SiteType } from "~/constants/siteType"
+import { isAgentRouterLoginUrl } from "~/services/accountLogin/providers/agentrouter/config"
 import type { Asset, QuotaAsset } from "~/services/amounts/assets"
 import { normalizeDecimalUnits, parseDecimal } from "~/services/amounts/decimal"
 import { ASSET_KINDS } from "~/services/amounts/financialConstants"
@@ -39,7 +40,9 @@ export function newApiFinancialAmount(
   siteType?: SiteType | null,
 ) {
   const raw = parseDecimal(value)
-  const monetary = siteType != null && siteType !== SITE_TYPES.UNKNOWN
+  const monetary =
+    (siteType != null && siteType !== SITE_TYPES.UNKNOWN) ||
+    isAgentRouterLoginUrl(authority)
   const asset: Asset = monetary
     ? { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD }
     : { kind: ASSET_KINDS.Quota, ...newApiQuotaAsset(authority) }

@@ -60,6 +60,12 @@ export const AGENT_ROUTER_ORIGINS = [
   "https://ps.air-outer.com",
 ] as const
 
+export const AGENT_ROUTER_SITE_TYPES = [
+  SITE_TYPES.NEW_API,
+  SITE_TYPES.ONE_API,
+  SITE_TYPES.UNKNOWN,
+] as const
+
 /** Account equivalence only; this grants no cross-origin credential access. */
 const LOGIN_IDENTITY_DEPLOYMENTS = [
   { scope: AGENT_ROUTER_ORIGIN, origins: AGENT_ROUTER_ORIGINS },

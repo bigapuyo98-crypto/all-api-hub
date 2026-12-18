@@ -8,7 +8,10 @@ import {
 } from "~/services/checkin/autoCheckin/discovery/inspection"
 import { isAutomaticExecutionEnabled } from "~/services/checkin/autoCheckin/execution/accountExecution"
 import { isRetryableCheckinResult } from "~/services/checkin/autoCheckin/execution/resultPolicy"
-import { accountCheckinRunWorkflow } from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
+import {
+  accountCheckinRunWorkflow,
+  shouldRefreshAccountAfterCheckin,
+} from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
 import {
   notifyScheduledRunResult,
   notifyUiRunCompleted,
@@ -490,11 +493,7 @@ export async function runCheckins(options: {
     )
 
     const accountIdsToRefresh = checkinOutcomes
-      .filter(
-        (outcome) =>
-          !outcome.reused &&
-          outcome.result.status === CHECKIN_RESULT_STATUS.SUCCESS,
-      )
+      .filter(shouldRefreshAccountAfterCheckin)
       .map((outcome) => outcome.result.accountId)
 
     const analyticsSnapshots = buildAnalyticsSnapshots(

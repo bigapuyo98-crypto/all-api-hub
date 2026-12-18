@@ -32,11 +32,14 @@ type ConfirmationScope = {
   observedAt: number
 }
 
-const getConfirmationScope = (account: SiteAccount): ConfirmationScope => ({
+const getConfirmationScope = (
+  account: SiteAccount,
+  observedAt = Date.now(),
+): ConfirmationScope => ({
   accountId: account.id,
   siteUrl: account.site_url,
   userId: String(account.account_info.id),
-  observedAt: Date.now(),
+  observedAt,
 })
 
 /** Only observations obtained during this execution can confirm its outcome. */
@@ -105,12 +108,13 @@ export function withCheckInConfirmation<T extends AutoCheckinProviderOutcome>(
   account: SiteAccount,
   result: T,
   evidence: ConfirmationEvidence,
+  observedAt?: number,
 ): T & { confirmation: CheckInConfirmation } {
   return {
     ...result,
     confirmation: {
       ...evidence,
-      ...getConfirmationScope(account),
+      ...getConfirmationScope(account, observedAt),
       ...(evidence.kind === CHECK_IN_CONFIRMATION_KINDS.Observed
         ? {
             observedAt:

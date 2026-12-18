@@ -104,6 +104,8 @@ export const agentRouterAccountLogin: AccountLoginCapability = {
       origin: new URL(account.site_url).origin,
       expectedIdentity,
       requestId,
+      onAuthenticated: request.onAuthenticated,
+      bestEffortOnAuthenticated: request.bestEffortOnAuthenticated,
       abortSignal: request.abortSignal,
       ...(attended === undefined ? {} : { attended }),
     })

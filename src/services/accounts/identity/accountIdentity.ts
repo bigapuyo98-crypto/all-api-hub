@@ -1,10 +1,15 @@
-import type { AccountSiteType } from "~/constants/siteType"
+import {
+  isUnknownAccountSiteType,
+  type AccountSiteType,
+} from "~/constants/siteType"
+import { isAgentRouterAccount } from "~/services/accountLogin/providers/agentrouter/config"
 import {
   ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS,
   getAccountSiteProductProfile,
 } from "~/services/accounts/accountSiteProfile"
 import { resolveAccountSiteUserIdentity } from "~/services/accounts/accountSiteProfile/identity"
 import type { AccountIdentity, SiteAccount } from "~/types"
+import { tryParseOrigin } from "~/utils/core/urlParsing"
 
 /** Confirmed identity and optional username, independent of provider payloads. */
 export interface DetectedAccountUser {
@@ -68,6 +73,20 @@ export function coerceAccountIdentity(
   fallback: AccountIdentity,
 ): AccountIdentity {
   return normalizeAccountIdentity(value) ?? fallback
+}
+
+/** 同源同用户的未知站点可自动识别为具体类型，镜像之间不沿用资料。 */
+export function isSameRemoteAccountEndpoint(
+  next: SiteAccount,
+  previous: Pick<SiteAccount, "site_type"> & { origin: string; userId: string },
+) {
+  return (
+    isAgentRouterAccount(next) &&
+    tryParseOrigin(next.site_url) === previous.origin &&
+    normalizeAccountIdentity(next.account_info.id) === previous.userId &&
+    (isUnknownAccountSiteType(previous.site_type) ||
+      next.site_type === previous.site_type)
+  )
 }
 
 /** Identity whose remote account facts a refresh is allowed to update. */

@@ -52,6 +52,10 @@ export interface AccountAuthenticatedSession {
   waitForReadyPage(url: string): Promise<void>
   setVerificationReason(reason: LoginVerificationReason): void
   assertOrigin(): Promise<void>
+  observeSubmittedAction<T = unknown>(
+    action: string,
+    details?: Record<string, unknown>,
+  ): Promise<T>
   sendSiteAction<T = unknown>(
     action: string,
     /** Prepared after page protection clears, immediately before delivery. */
@@ -77,7 +81,14 @@ export interface AccountLoginRequest {
   /** Export the verified login context's credential before that context closes. */
   captureCredential?: boolean
   /** Holds the context and its same-origin queue until this operation settles. */
-  onAuthenticated?: (session: AccountAuthenticatedSession) => Promise<void>
+  onAuthenticated?: (
+    session: AccountAuthenticatedSession,
+    result: Extract<
+      AccountLoginResult,
+      { status: typeof BROWSER_LOGIN_STATUS.Authenticated }
+    >,
+  ) => Promise<void>
+  bestEffortOnAuthenticated?: boolean
 }
 
 export interface AccountLoginMethod {

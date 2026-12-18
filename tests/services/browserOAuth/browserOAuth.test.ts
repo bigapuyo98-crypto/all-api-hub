@@ -21,7 +21,10 @@ import { createAgentRouterOAuthFlow } from "~/services/apiAdapters/newApi/accoun
 import { captureNewApiLoginCookieCredential } from "~/services/apiAdapters/newApi/account/cookieCredential"
 import { createSub2ApiOAuthFlow } from "~/services/apiAdapters/sub2api/auth/browserOAuth"
 import { buildSub2ApiOAuthStartUrl } from "~/services/apiService/sub2api/oauth/protocol"
-import { createBrowserLoginContext } from "~/services/browserLogin/browserLogin"
+import {
+  BrowserLoginOriginMismatchError,
+  createBrowserLoginContext,
+} from "~/services/browserLogin/browserLogin"
 import {
   getLoginVerificationContext,
   setLoginVerificationPresenter,
@@ -168,6 +171,74 @@ const completedTab = {
 }
 
 describe("browser OAuth context", () => {
+  it.each([true, false])(
+    "isolates failures only for optional authenticated reads (%s)",
+    async (bestEffort) => {
+      const onAuthenticated = vi
+        .fn()
+        .mockRejectedValue(new Error("read failed"))
+      const result = await browserOAuthContext.authenticate({
+        origin,
+        requestId: "read",
+        expectedIdentity: "user-1",
+        onAuthenticated,
+        bestEffortOnAuthenticated: bestEffort,
+      })
+      expect(onAuthenticated).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          identity: "user-1",
+          status: "authenticated",
+        }),
+      )
+      expect(result.status === "authenticated").toBe(bestEffort)
+    },
+  )
+
+  it("preserves authentication when a popup closes during an optional read", async () => {
+    const result = await browserOAuthContext.authenticate({
+      origin,
+      requestId: "closed",
+      expectedIdentity: "user-1",
+      bestEffortOnAuthenticated: true,
+      async onAuthenticated(session) {
+        removalListeners.tab?.(session.tabId)
+        await session.assertOrigin()
+      },
+    })
+    expect(result).toMatchObject({
+      status: "authenticated",
+      identity: "user-1",
+    })
+  })
+
+  it("checks the site again immediately before a retry", async () => {
+    const changed = vi.fn()
+    const result = await browserOAuthContext.authenticate({
+      origin,
+      requestId: "retry",
+      expectedIdentity: "user-1",
+      async onAuthenticated(session) {
+        browserApi.sendTabMessageWithRetry.mockImplementationOnce(
+          async (_tab, _message, options) => {
+            await options.beforeSend()
+            browserApi.getTab.mockResolvedValue({
+              ...completedTab,
+              url: authorizationUrl,
+            })
+            await options.beforeSend()
+            changed()
+          },
+        )
+        await expect(
+          session.observeSubmittedAction("read"),
+        ).rejects.toBeInstanceOf(BrowserLoginOriginMismatchError)
+      },
+    })
+    expect(result.status).toBe("authenticated")
+    expect(changed).not.toHaveBeenCalled()
+  })
+
   it("rejects a protocol's mismatched authenticated identity before exposing account operations", async () => {
     const onAuthenticated = vi.fn()
     const context = createBrowserLoginContext({
@@ -2738,10 +2809,11 @@ describe("browser OAuth context", () => {
       )
       browserApi.sendTabMessageWithRetry
         .mockReset()
-        .mockImplementation(async (_tab, message) => {
+        .mockImplementation(async (_tab, message, options) => {
           if (message.action === actions.prepare)
             return { success: true, authorizationUrl }
           if (message.action === actions.authorize) {
+            await options.beforeSend()
             authorized = true
             return { success: true }
           }

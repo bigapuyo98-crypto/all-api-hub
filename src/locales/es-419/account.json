@@ -571,6 +571,9 @@
     "sortMenu": "Ordenar por",
     "toggleSortOrder": "Cambiar orden"
   },
+  "messages": {
+    "modelNameCopied": "Se copió {{model}}"
+  },
   "netInflow": {
     "coverage": "Estimaciones comparables: {{included}}/{{eligible}} cuentas",
     "details": "Base y cobertura de la estimación",
@@ -591,6 +594,17 @@
   },
   "popupOnboarding": {
     "signInHint": "Inicia sesión en tu sitio de API y agrega una cuenta mediante detección automática o de forma manual."
+  },
+  "profile": {
+    "availableModels": "Modelos disponibles",
+    "copyModelName": "Copiar el nombre del modelo {{model}}",
+    "heading": "Datos de la cuenta",
+    "lifetimeConsumption": "Gasto acumulado",
+    "lifetimeRequests": "Solicitudes totales",
+    "modelsUnavailable": "No se pudo obtener la lista de modelos",
+    "noAvailableModels": "No hay modelos disponibles",
+    "unavailable": "No disponible",
+    "userGroup": "Grupo de usuarios"
   },
   "refresh": {
     "checkInStatusFailed_one": "No se pudo actualizar el estado del registro diario de {{count}} cuenta. Inténtalo de nuevo",

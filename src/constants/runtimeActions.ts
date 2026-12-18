@@ -201,6 +201,7 @@ export const RuntimeActionIds = {
 
   ContentGetLocalStorage: "getLocalStorage",
   ContentCompleteAgentRouterOAuth: "completeAgentRouterOAuth",
+  ContentReadAgentRouterAccountSnapshot: "readAgentRouterAccountSnapshot",
   ContentPrepareAgentRouterOAuth: "prepareAgentRouterOAuth",
   ContentClearAgentRouterOAuthEvidence: "clearAgentRouterOAuthEvidence",
   ContentApproveLinuxDoOAuth: "approveLinuxDoOAuth",

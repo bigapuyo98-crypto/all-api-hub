@@ -1,7 +1,10 @@
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { buildAccountDisplayNameMap } from "~/services/accounts/utils/accountDisplayName"
 import { logger } from "~/services/checkin/autoCheckin/diagnostics"
-import { accountCheckinRunWorkflow } from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
+import {
+  accountCheckinRunWorkflow,
+  shouldRefreshAccountAfterCheckin,
+} from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
 import type { AutoCheckinRetryScheduling } from "~/services/checkin/autoCheckin/execution/runContracts"
 import {
   notifyScheduledRunResult,
@@ -161,10 +164,7 @@ export async function runRetryCheckins(
     if (isSuccessfulCheckinStatus(outcome.result.status)) {
       if (!outcome.reused) successfulAttemptCount++
     }
-    if (
-      !outcome.reused &&
-      outcome.result.status === CHECKIN_RESULT_STATUS.SUCCESS
-    ) {
+    if (shouldRefreshAccountAfterCheckin(outcome)) {
       accountIdsToRefresh.push(outcome.result.accountId)
     }
   }

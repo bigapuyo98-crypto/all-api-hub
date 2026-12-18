@@ -12,6 +12,7 @@ import {
   handleOpenRouterManagementKeyAction,
   handlePerformTempWindowFetch,
   handlePrepareAgentRouterOAuth,
+  handleReadAgentRouterAccountSnapshot,
   handleRequestyManagementKeyAction,
   handleShowShieldBypassUi,
   handleTriggerCheckinPageAction,
@@ -177,6 +178,11 @@ export function setupContentMessageHandlers() {
 
     if (request.action === RuntimeActionIds.ContentCompleteAgentRouterOAuth) {
       return handleCompleteAgentRouterOAuth(sendResponse)
+    }
+    if (
+      request.action === RuntimeActionIds.ContentReadAgentRouterAccountSnapshot
+    ) {
+      return handleReadAgentRouterAccountSnapshot(request, sendResponse)
     }
 
     if (

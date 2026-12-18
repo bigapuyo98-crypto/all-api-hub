@@ -21,6 +21,17 @@ import { getErrorMessage } from "~/utils/core/error"
 
 type PostCheckinRefreshOutcome = "refreshed" | "unchanged" | "failed"
 
+/** 已通过登录会话同步的签到无需再用保存的凭据强刷。 */
+export function shouldRefreshAccountAfterCheckin(
+  outcome: AccountCheckinExecutionOutcome,
+) {
+  return (
+    !outcome.reused &&
+    !outcome.skipPostCheckInRefresh &&
+    outcome.result.status === CHECKIN_RESULT_STATUS.SUCCESS
+  )
+}
+
 /** Owns run-level account execution, observation and best-effort result effects. */
 class AccountCheckinRunWorkflow {
   /**

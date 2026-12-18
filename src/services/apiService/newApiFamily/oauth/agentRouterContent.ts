@@ -18,6 +18,11 @@ import {
 import { createLogger } from "~/utils/core/logger"
 import { isRecord } from "~/utils/core/object"
 
+import {
+  readAgentRouterFields,
+  readAgentRouterModels,
+} from "./agentRouterSnapshot"
+
 const logger = createLogger("AgentRouterOAuth")
 
 // AgentRouter's logout and state endpoints mutate the session despite using GET.
@@ -26,6 +31,7 @@ const AGENT_ROUTER_OAUTH_REQUESTS = {
   logout: { path: "/api/user/logout", mutationRisk: true },
   state: { path: "/api/oauth/state?mode=login", mutationRisk: true },
   self: { path: "/api/user/self", mutationRisk: false },
+  models: { path: "/api/user/models", mutationRisk: false },
 } as const
 
 type SendResponse = (response: unknown) => void
@@ -63,7 +69,11 @@ function isAgentRouterOrigin(): boolean {
 /** Fetches a fixed same-origin endpoint and validates its success envelope. */
 async function fetchAgentRouterOAuthData(
   step: keyof typeof AGENT_ROUTER_OAUTH_REQUESTS,
-  { userId, requestId }: { userId?: string; requestId?: string } = {},
+  {
+    userId,
+    requestId,
+    timeoutMs,
+  }: { userId?: string; requestId?: string; timeoutMs?: number } = {},
 ): Promise<unknown> {
   const { path, mutationRisk } = AGENT_ROUTER_OAUTH_REQUESTS[step]
   let response: Response | undefined
@@ -79,7 +89,7 @@ async function fetchAgentRouterOAuthData(
             : {}),
         },
       },
-      { mutationRisk },
+      { mutationRisk, timeoutMs },
     )
     const payload: unknown = await response.json().catch(() => null)
     if (!isApiEnvelope(payload))
@@ -97,6 +107,66 @@ async function fetchAgentRouterOAuthData(
       requestId,
     })
     throw error
+  }
+}
+
+/** 只允许目标页面上的两种固定读取操作。 */
+export function handleReadAgentRouterAccountSnapshot(
+  request: Record<string, unknown>,
+  sendResponse: SendResponse,
+): true {
+  return run(sendResponse, async () => {
+    const { part, expectedOrigin: origin } = request
+    const userId = normalizeAccountIdentity(request.expectedUserId)
+    if (
+      !isAgentRouterOrigin() ||
+      location.origin !== origin ||
+      !userId ||
+      (part !== "self" && part !== "models")
+    )
+      return {
+        success: false,
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.UnexpectedOrigin,
+      }
+    return readVerifiedSnapshot(part, origin, userId)
+  })
+}
+
+/** 模型响应不携带身份，所以在返回模型前再次读取 self。 */
+async function readVerifiedSnapshot(
+  part: "self" | "models",
+  origin: string,
+  userId: string,
+) {
+  let models: string[] | undefined
+  if (part === "models") {
+    models = readAgentRouterModels(
+      await fetchAgentRouterOAuthData("models", { userId, timeoutMs: 5000 }),
+    )
+    if (!models || location.origin !== origin)
+      return {
+        success: false,
+        reason: BROWSER_OAUTH_REQUEST_FAILURE_REASONS.RequestFailed,
+      }
+  }
+  const self = await fetchAgentRouterOAuthData("self", {
+    userId,
+    timeoutMs: models ? 3000 : 7000,
+  })
+  if (
+    location.origin !== origin ||
+    !isRecord(self) ||
+    normalizeAccountIdentity(self.id) !== userId
+  )
+    return {
+      success: false,
+      reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.IdentityMismatch,
+    }
+  return {
+    success: true,
+    origin,
+    userId,
+    ...(models ? { models } : readAgentRouterFields(self)),
   }
 }
 

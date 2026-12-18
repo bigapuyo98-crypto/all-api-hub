@@ -25,6 +25,7 @@ export interface AutoCheckinProviderResult<
   TMessageParams extends Record<string, unknown> = Record<string, unknown>,
 > {
   status: CheckinResultStatus
+  skipPostCheckInRefresh?: true
   /** Absent only for a success or for a row stored before the contract. */
   reasonCode?: AutoCheckinSkipReason
   /** An i18n key (e.g. `autoCheckin:providerFallback.*`) shown to the user. */

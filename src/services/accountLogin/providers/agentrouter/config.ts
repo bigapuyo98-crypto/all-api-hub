@@ -1,4 +1,18 @@
-import { AGENT_ROUTER_ORIGINS } from "~/services/accountSiteDefinitions/deployments"
+import {
+  AGENT_ROUTER_ORIGINS,
+  AGENT_ROUTER_SITE_TYPES,
+} from "~/services/accountSiteDefinitions/deployments"
+import type { SiteAccount } from "~/types"
+
+/** 仅允许签到方法已注册的部署和站点类型。 */
+export function isAgentRouterAccount(
+  account: Pick<SiteAccount, "site_url" | "site_type">,
+) {
+  return (
+    AGENT_ROUTER_SITE_TYPES.some((type) => type === account.site_type) &&
+    isAgentRouterLoginUrl(account.site_url)
+  )
+}
 
 const AGENT_ROUTER_ORIGIN_SET: ReadonlySet<string> = new Set(
   AGENT_ROUTER_ORIGINS,

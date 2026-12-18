@@ -66,7 +66,7 @@ export function runBrowserOAuthContentAction(
 export async function fetchBrowserOAuthRequest(
   path: string,
   init: RequestInit = {},
-  options: { mutationRisk?: boolean } = {},
+  options: { mutationRisk?: boolean; timeoutMs?: number } = {},
 ): Promise<Response> {
   const { origin } = location
   const mutationRisk =
@@ -78,7 +78,9 @@ export async function fetchBrowserOAuthRequest(
     response = await fetchSameOriginSession(origin, path, {
       ...init,
       redirect: "error",
-      signal: AbortSignal.timeout(BROWSER_OAUTH_REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(
+        options.timeoutMs ?? BROWSER_OAUTH_REQUEST_TIMEOUT_MS,
+      ),
     })
     // Inspect a clone so callers retain their response status and readable body.
     challenged =

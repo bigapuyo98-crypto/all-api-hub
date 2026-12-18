@@ -605,6 +605,9 @@
     "sortMenu": "Сортировать по",
     "toggleSortOrder": "Переключить порядок сортировки"
   },
+  "messages": {
+    "modelNameCopied": "Скопировано {{model}}"
+  },
   "netInflow": {
     "coverage": "Сопоставимые оценки: счета {{included}}/{{eligible}}.",
     "details": "Подробности расчёта и учтённые данные",
@@ -625,6 +628,17 @@
   },
   "popupOnboarding": {
     "signInHint": "Войдите на свой сайт API, затем добавьте учётную запись, используя автоматическое обнаружение или ввод вручную."
+  },
+  "profile": {
+    "availableModels": "Доступные модели",
+    "copyModelName": "Скопировать название модели {{model}}",
+    "heading": "Данные аккаунта",
+    "lifetimeConsumption": "Расходы за всё время",
+    "lifetimeRequests": "Всего запросов",
+    "modelsUnavailable": "Не удалось загрузить список моделей",
+    "noAvailableModels": "Нет доступных моделей",
+    "unavailable": "Нет данных",
+    "userGroup": "Группа пользователя"
   },
   "refresh": {
     "checkInStatusFailed_one": "Не удалось обновить статус ежедневной отметки для учётных записей: {{count}}. Повторите попытку.",

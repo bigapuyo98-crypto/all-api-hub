@@ -12,6 +12,7 @@ import {
 import { SITE_TYPES, type AccountSiteType } from "~/constants/siteType"
 import {
   AGENT_ROUTER_ORIGINS,
+  AGENT_ROUTER_SITE_TYPES,
   ANYROUTER_CONSOLE,
   isQulinkBaseUrl,
 } from "~/services/accountSiteDefinitions/deployments"
@@ -443,7 +444,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     },
     accountLogin: CHECK_IN_ACCOUNT_LOGIN_MODES.Login,
     id: AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn,
-    siteTypes: [SITE_TYPES.NEW_API, SITE_TYPES.ONE_API, SITE_TYPES.UNKNOWN],
+    siteTypes: AGENT_ROUTER_SITE_TYPES,
     origins: AGENT_ROUTER_ORIGINS,
     source: {
       kind: AUTO_CHECKIN_METHOD_SOURCE_KINDS.ThirdParty,

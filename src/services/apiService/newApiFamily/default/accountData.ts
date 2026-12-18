@@ -4,6 +4,8 @@ import {
   DEFAULT_USD_TO_CNY_RATE,
   QUOTA_PER_USD,
 } from "~/constants/money"
+import { SITE_TYPES } from "~/constants/siteType"
+import { isAgentRouterLoginUrl } from "~/services/accountLogin/providers/agentrouter/config"
 import type {
   AccountData,
   ApiServiceAccountRequest,
@@ -265,12 +267,26 @@ export async function fetchAccountBalance(
     return fetchQulinkBalance(request, NEW_API_FINANCIAL_ADAPTER)
   }
   const value = await readQuota(request)
+  return buildNewApiBalanceObservation(request, value, Date.now())
+}
+
+/** 常规刷新与签到共用同一钱包来源，防止站点识别后重复计入余额。 */
+export function buildNewApiBalanceObservation(
+  request: Pick<ApiServiceAccountRequest, "accountId" | "siteType" | "baseUrl">,
+  value: unknown,
+  observedAt: number,
+) {
+  const agentRouter = isAgentRouterLoginUrl(request.baseUrl)
+  const adapter =
+    agentRouter &&
+    (!request.siteType || request.siteType === SITE_TYPES.UNKNOWN)
+      ? SITE_TYPES.NEW_API
+      : (request.siteType ?? NEW_API_FINANCIAL_ADAPTER)
   const nativeAmount = newApiFinancialAmount(
     value,
     request.baseUrl,
     request.siteType,
   )
-  const observedAt = Date.now()
   const scope = accountBalanceScope(request)
   const observation = accountBalanceObservation(
     scope,
@@ -283,7 +299,7 @@ export async function fetchAccountBalance(
         observedAt,
         asset: nativeAmount.asset,
         source: {
-          adapter: request.siteType ?? NEW_API_FINANCIAL_ADAPTER,
+          adapter,
           operation: "/api/user/self:quota",
           contractVersion: nativeAmount.contractVersion,
           kind: EVIDENCE_KINDS.Reported,
@@ -300,15 +316,19 @@ export async function fetchAccountBalance(
     nativeAmount.value !== undefined
   ) {
     // Replace the preceding dev representation only after a usable observation.
-    observation.balanceRefreshParts.push({
-      collectionKey: WALLET_BALANCE_COLLECTION_KEY,
-      source: {
-        ...observation.balance.positions[0]!.amount.source,
-        contractVersion: NEW_API_FINANCIAL_CONTRACT_VERSIONS.NativeQuota,
-      },
-      enumeration: FINANCIAL_ENUMERATION.Complete,
-      positions: [],
-    })
+    for (const previous of agentRouter
+      ? [adapter, SITE_TYPES.UNKNOWN]
+      : [adapter])
+      observation.balanceRefreshParts.push({
+        collectionKey: WALLET_BALANCE_COLLECTION_KEY,
+        source: {
+          ...observation.balance.positions[0]!.amount.source,
+          adapter: previous,
+          contractVersion: NEW_API_FINANCIAL_CONTRACT_VERSIONS.NativeQuota,
+        },
+        enumeration: FINANCIAL_ENUMERATION.Complete,
+        positions: [],
+      })
   }
   return observation
 }
