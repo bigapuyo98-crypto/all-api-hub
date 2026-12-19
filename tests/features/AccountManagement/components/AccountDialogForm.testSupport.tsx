@@ -60,6 +60,7 @@ export const createVerificationGatedCheckIn = (input?: {
 }
 
 export const createProps = (): ComponentProps<typeof AccountForm> => ({
+  mode: "edit",
   draft: {
     ...createEmptyAccountDialogDraft(),
     authType: AuthTypeEnum.AccessToken,

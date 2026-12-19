@@ -4,10 +4,8 @@ import {
   ACCOUNT_LOGIN_METHODS,
 } from "~/constants/accountLogin"
 import { BROWSER_LOGIN_STATUS } from "~/constants/browserLogin"
-import { resolveDeploymentApiOrigin } from "~/constants/deploymentApiOrigins"
 import { SITE_TYPES } from "~/constants/siteType"
 import { passwordLoginMethod } from "~/services/accountLogin/methods"
-import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions"
 import type {
   AccountLoginCapability,
   AccountLoginTarget,
@@ -17,7 +15,6 @@ import { fetchSub2ApiPublicSettings } from "~/services/apiService/sub2api/accoun
 import {
   discoverSub2ApiOAuthMethods,
   getSub2ApiOAuthMethod,
-  isSub2ApiOAuthProvider,
 } from "~/services/apiService/sub2api/oauth/protocol"
 import { normalizeSub2ApiLoginIdentity } from "~/services/apiService/sub2api/parsing"
 import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
@@ -29,38 +26,18 @@ import {
   captureSub2ApiLoginCredential,
   sub2ApiLoginCredentialRecovery,
 } from "./loginCredential"
+import {
+  getSub2ApiLoginPolicy,
+  isSupportedSub2ApiLoginOriginUrl,
+} from "./loginPolicy"
 import { loginSub2ApiWithPassword } from "./passwordLogin"
-
-/** Reads static method adoption and login navigation from the site definition. */
-function loginPolicy() {
-  const definition = getAccountSiteDefinition(SITE_TYPES.SUB2API)
-  return {
-    providers:
-      definition?.accountLogin?.methods.filter(isSub2ApiOAuthProvider) ?? [],
-    loginPath: definition?.onboarding?.routes.loginPath,
-    password:
-      definition?.accountLogin?.methods.includes(
-        ACCOUNT_LOGIN_METHODS.Password,
-      ) === true,
-  }
-}
 
 /** Checks whether the account and registered policy can use Sub2API login. */
 function supportsSub2ApiAccountLogin(account: AccountLoginTarget): boolean {
   if (account.site_type !== SITE_TYPES.SUB2API) return false
-  const policy = loginPolicy()
+  const policy = getSub2ApiLoginPolicy()
   if (!policy.loginPath || policy.providers.length === 0) return false
-  try {
-    const url = new URL(account.site_url)
-    return (
-      ["https:", "http:"].includes(url.protocol) &&
-      !url.username &&
-      !url.password &&
-      resolveDeploymentApiOrigin(url.origin) === url.origin
-    )
-  } catch {
-    return false
-  }
+  return isSupportedSub2ApiLoginOriginUrl(account.site_url)
 }
 
 export const sub2ApiAccountLogin: AccountLoginCapability = {
@@ -68,7 +45,7 @@ export const sub2ApiAccountLogin: AccountLoginCapability = {
     discardSub2ApiLoginCredential(account.site_url, credential),
   credentialRecovery: sub2ApiLoginCredentialRecovery,
   get methods() {
-    const policy = loginPolicy()
+    const policy = getSub2ApiLoginPolicy()
     return [
       ...policy.providers.map((id) => ({
         ...getSub2ApiOAuthMethod(id),
@@ -79,10 +56,7 @@ export const sub2ApiAccountLogin: AccountLoginCapability = {
       ...(policy.password
         ? [
             {
-              ...passwordLoginMethod(
-                getAccountSiteDefinition(SITE_TYPES.SUB2API)?.accountLogin
-                  ?.passwordIdentity,
-              ),
+              ...passwordLoginMethod(policy.passwordIdentity),
               credentialRecovery: ACCOUNT_LOGIN_CREDENTIAL_KINDS.Sub2ApiToken,
             },
           ]
@@ -99,7 +73,7 @@ export const sub2ApiAccountLogin: AccountLoginCapability = {
     })
     if (!settings)
       throw new Error("Sub2API login methods could not be discovered")
-    const policy = loginPolicy()
+    const policy = getSub2ApiLoginPolicy()
     return [
       ...discoverSub2ApiOAuthMethods(settings, policy.providers),
       ...(policy.password
@@ -111,7 +85,7 @@ export const sub2ApiAccountLogin: AccountLoginCapability = {
     const { account, methodId, requestId, attended } = request
     if (!supportsSub2ApiAccountLogin(account))
       return { status: BROWSER_LOGIN_STATUS.Unsupported }
-    const policy = loginPolicy()
+    const policy = getSub2ApiLoginPolicy()
     if (
       methodId === ACCOUNT_LOGIN_METHODS.Password &&
       policy.password &&

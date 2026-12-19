@@ -3,10 +3,14 @@ import { describe, expect, it, vi } from "vitest"
 import { SITE_TYPES } from "~/constants/siteType"
 import {
   buildSub2ApiAuthFromAccountDialogDraft,
+  canAcquireSub2ApiSessionDraft,
+  canDiscoverSub2ApiPasswordIdentity,
   getAccountDialogSitePolicy,
+  getSub2ApiLoginSetupPromptState,
   normalizeAccountDialogDraftForSitePolicy,
   shouldAutoImportCookieAuthForAccountDialogSite,
   shouldDeferAccountSaveSuccessForAccountDialogSite,
+  shouldOfferSub2ApiLoginSession,
 } from "~/features/AccountManagement/components/AccountDialog/form/sitePolicy"
 import {
   createEmptyAccountDialogDraft,
@@ -37,6 +41,83 @@ function createDraft(
     ...overrides,
   }
 }
+
+describe("Sub2API session eligibility", () => {
+  const url = "https://sub2.example"
+  const login = {
+    methodId: "password",
+    credentials: { username: "alice@example.com", password: "example" },
+  }
+  it.each([
+    ["add", "  ", login, true, true],
+    ["add", "", undefined, false, false],
+    ["add", "", { methodId: "password" }, true, false],
+    ["add", "", { methodId: "google" }, false, false],
+    ["add", "17", { methodId: "google" }, false, true],
+    ["add", "17", login, false, true],
+    ["edit", "", login, false, false],
+    ["edit", "17", login, false, true],
+    ["edit", "17", undefined, false, false],
+  ] as const)(
+    "checks %s identity %j with %j",
+    (mode, userId, login, discover, acquire) => {
+      const draft = createDraft({
+        siteType: SITE_TYPES.SUB2API,
+        userId,
+        login,
+        sub2apiUseRefreshToken: false,
+      })
+      expect(canDiscoverSub2ApiPasswordIdentity({ mode, draft })).toBe(discover)
+      expect(canAcquireSub2ApiSessionDraft({ mode, url, draft })).toBe(acquire)
+      expect(shouldOfferSub2ApiLoginSession({ mode, url, draft })).toBe(
+        acquire && discover,
+      )
+      expect(
+        shouldOfferSub2ApiLoginSession({
+          mode,
+          url,
+          draft: { ...draft, sub2apiUseRefreshToken: true },
+        }),
+      ).toBe(acquire)
+    },
+  )
+  it.each([
+    ["add", "", undefined, "setup"],
+    ["add", "", { methodId: "password" }, "setup"],
+    ["add", "", login, undefined],
+    ["add", "", { methodId: "google" }, "identity"],
+    ["edit", " ", undefined, "both"],
+    ["edit", "", login, "identity"],
+    ["edit", "17", undefined, "setup"],
+    ["edit", "17", login, undefined],
+  ] as const)(
+    "guides %s login for identity %j and method %j",
+    (mode, userId, method, prompt) => {
+      const draft = createDraft({
+        siteType: SITE_TYPES.SUB2API,
+        userId,
+        login: method,
+      })
+      const loginConfigured = method === login || method?.methodId === "google"
+      expect(
+        getSub2ApiLoginSetupPromptState({ mode, draft, loginConfigured }),
+      ).toBe(prompt)
+    },
+  )
+  it.each([
+    [SITE_TYPES.SUB2API, "file:///local"],
+    [SITE_TYPES.SUB2API, "https://ai-router.dev"],
+    [SITE_TYPES.NEW_API, url],
+  ] as const)("rejects incompatible targets %s at %s", (siteType, url) => {
+    expect(
+      canAcquireSub2ApiSessionDraft({
+        mode: "add",
+        url,
+        draft: createDraft({ siteType, login, userId: "" }),
+      }),
+    ).toBe(false)
+  })
+})
 
 describe("Account Dialog site policy", () => {
   it("keeps Refable on the ambient session without importing a rotating Cookie", () => {

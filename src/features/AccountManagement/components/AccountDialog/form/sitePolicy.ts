@@ -1,5 +1,9 @@
+import { ACCOUNT_LOGIN_METHODS } from "~/constants/accountLogin"
+import { DIALOG_MODES, type DialogMode } from "~/constants/dialogModes"
 import type { AccountSiteType } from "~/constants/siteType"
 import type { AccountDialogDraft } from "~/features/AccountManagement/components/AccountDialog/models"
+import { getAccountLoginMethods } from "~/services/accountLogin/capabilities"
+import { isAccountLoginConfigured } from "~/services/accountLogin/configCodec"
 import { getAccountSiteProductProfile } from "~/services/accounts/accountSiteProfile"
 import {
   ACCOUNT_SITE_CREATED_TOKEN_SECRET_HANDLING,
@@ -11,6 +15,7 @@ import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions/regi
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import { AuthTypeEnum, type Sub2ApiAuthConfig } from "~/types"
 import { type AccountKeyAutoProvisionMode } from "~/types/accountKeyAutoProvisioning"
+import { isHttpUrl } from "~/utils/core/urlParsing"
 
 /**
  * Describes site-specific account-dialog behavior that must stay pure and UI-free.
@@ -157,6 +162,68 @@ export function shouldAutoImportCookieAuthForAccountDialogSite(params: {
     cookieAuthSessionCookie.trim().length === 0 &&
     url.trim().length > 0
   )
+}
+
+type SessionDraft = { mode: DialogMode; draft: AccountDialogDraft }
+
+/** 只有新增账号的密码登录可以从响应中确定身份。 */
+export function canDiscoverSub2ApiPasswordIdentity({
+  mode,
+  draft,
+}: SessionDraft) {
+  return (
+    mode === DIALOG_MODES.ADD &&
+    !draft.userId.trim() &&
+    draft.login?.methodId === ACCOUNT_LOGIN_METHODS.Password
+  )
+}
+
+/** 表单、弹窗移交和实际登录使用相同的站点与账号条件。 */
+export function canAcquireSub2ApiSessionDraft({
+  mode,
+  url,
+  draft,
+}: SessionDraft & { url: string }) {
+  return (
+    isHttpUrl(url) &&
+    getAccountDialogSitePolicy(draft.siteType).allowSub2ApiRefreshTokenState &&
+    isAccountLoginConfigured(
+      draft.login,
+      getAccountLoginMethods({
+        site_type: draft.siteType,
+        site_url: url,
+        account_info: { id: draft.userId },
+      }),
+    ) &&
+    (Boolean(draft.userId.trim()) ||
+      canDiscoverSub2ApiPasswordIdentity({ mode, draft }))
+  )
+}
+
+/** 登录区和弹窗移交必须同时展示或隐藏会话入口。 */
+export function shouldOfferSub2ApiLoginSession(
+  params: SessionDraft & { url: string },
+) {
+  return (
+    (params.draft.sub2apiUseRefreshToken ||
+      canDiscoverSub2ApiPasswordIdentity(params)) &&
+    canAcquireSub2ApiSessionDraft(params)
+  )
+}
+
+/** 新增账号可以先配置密码，编辑账号仍需预先指定身份。 */
+export function getSub2ApiLoginSetupPromptState({
+  mode,
+  draft,
+  loginConfigured,
+}: SessionDraft & { loginConfigured: boolean }) {
+  if (!loginConfigured)
+    return mode === DIALOG_MODES.EDIT && !draft.userId.trim() ? "both" : "setup"
+  if (
+    !draft.userId.trim() &&
+    !canDiscoverSub2ApiPasswordIdentity({ mode, draft })
+  )
+    return "identity"
 }
 
 /**

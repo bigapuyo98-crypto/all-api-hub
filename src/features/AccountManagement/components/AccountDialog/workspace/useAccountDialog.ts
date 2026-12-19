@@ -22,7 +22,7 @@ import { useAccountAutoDetection } from "~/features/AccountManagement/components
 import { useAccountCurrentTab } from "~/features/AccountManagement/components/AccountDialog/detection/useAccountCurrentTab"
 import { useAccountDialogDetection } from "~/features/AccountManagement/components/AccountDialog/detection/useAccountDialogDetection"
 import { createAccountCredentialEvidence } from "~/features/AccountManagement/components/AccountDialog/form/accountCredentialEvidence"
-import { getAccountDialogSitePolicy } from "~/features/AccountManagement/components/AccountDialog/form/sitePolicy"
+import { shouldOfferSub2ApiLoginSession } from "~/features/AccountManagement/components/AccountDialog/form/sitePolicy"
 import { useAccountCookieSession } from "~/features/AccountManagement/components/AccountDialog/form/useAccountCookieSession"
 import { useAccountDialogDraft } from "~/features/AccountManagement/components/AccountDialog/form/useAccountDialogDraft"
 import { useAccountDialogIdentityChanges } from "~/features/AccountManagement/components/AccountDialog/form/useAccountDialogIdentityChanges"
@@ -45,7 +45,6 @@ import { useAccountDialogSaveWorkflow } from "~/features/AccountManagement/compo
 import { useAccountDuplicateConfirmation } from "~/features/AccountManagement/components/AccountDialog/saving/useAccountDuplicateConfirmation"
 import { supportsAccountCookieRecovery } from "~/services/accountCredentialRecovery/policy"
 import { getAccountLoginMethods } from "~/services/accountLogin/capabilities"
-import { isAccountLoginConfigured } from "~/services/accountLogin/configCodec"
 import { getAccountFormIssues } from "~/services/accounts/editing/accountFormValidation"
 import { isAccessTokenRecoveryError } from "~/services/accounts/utils/autoDetectUtils"
 import { supportsNewApiTokenSetup } from "~/services/apiService/newApiFamily/accessTokens/validation"
@@ -773,26 +772,11 @@ export function useAccountDialog({
   const continuedRecovery = useRef<AccountDialogRecoveryState | null>(null)
   const sub2apiLoginRecoveryState =
     useMemo<AccountDialogRecoveryState | null>(() => {
-      if (
-        !isHttpUrl(url) ||
-        !getAccountDialogSitePolicy(draft.siteType)
-          .allowSub2ApiRefreshTokenState ||
-        !draft.sub2apiUseRefreshToken ||
-        !draft.userId.trim() ||
-        !isAccountLoginConfigured(
-          draft.login,
-          getAccountLoginMethods({
-            site_type: draft.siteType,
-            site_url: url,
-            account_info: { id: draft.userId },
-          }),
-        )
-      )
-        return null
+      if (!shouldOfferSub2ApiLoginSession({ mode, url, draft })) return null
       return {
         recoveryAction: ACCOUNT_DIALOG_RECOVERY_ACTIONS.Sub2ApiLogin,
         url,
-        draft,
+        draft: { ...draft, sub2apiUseRefreshToken: true },
         ...(mode === DIALOG_MODES.EDIT && account
           ? { accountId: account.id }
           : {}),

@@ -123,32 +123,38 @@ describe("account dialog recovery handoff", () => {
     expect(openSidePanel).not.toHaveBeenCalled()
     expect(createTab).not.toHaveBeenCalled()
   })
-  it("retains configured Sub2API acquisition when a popup hands its draft to a persistent view", async () => {
-    const state = {
-      ...recoveryState(SITE_TYPES.SUB2API),
-      recoveryAction: "sub2api-login" as const,
-    }
-    state.draft.login = {
-      methodId: "password",
-      credentials: { username: "member@example.com", password: "secret" },
-    }
-    const prepared = await prepareAccountDialogRecovery(state)
-    await openAccountDialogRecovery(prepared)
-    const accept = vi.fn(() => true)
-    await expect(
-      receiveAccountDialogRecovery(prepared.id, accept),
-    ).resolves.toBe(true)
-    expect(accept).toHaveBeenCalledWith(
-      expect.objectContaining({
-        recoveryAction: "sub2api-login",
-        draft: expect.objectContaining({
-          login: state.draft.login,
-          accessToken: state.draft.accessToken,
-          userId: "42",
+  it.each(["42", ""])(
+    "retains configured Sub2API acquisition when a popup hands its draft to a persistent view with user ID %j",
+    async (userId) => {
+      const state = {
+        ...recoveryState(SITE_TYPES.SUB2API),
+        recoveryAction: "sub2api-login" as const,
+      }
+      state.draft.userId = userId
+      state.draft.sub2apiUseRefreshToken = true
+      state.draft.login = {
+        methodId: "password",
+        credentials: { username: "member@example.com", password: "secret" },
+      }
+      const prepared = await prepareAccountDialogRecovery(state)
+      await openAccountDialogRecovery(prepared)
+      const accept = vi.fn(() => true)
+      await expect(
+        receiveAccountDialogRecovery(prepared.id, accept),
+      ).resolves.toBe(true)
+      expect(accept).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recoveryAction: "sub2api-login",
+          draft: expect.objectContaining({
+            login: state.draft.login,
+            accessToken: state.draft.accessToken,
+            userId,
+            sub2apiUseRefreshToken: true,
+          }),
         }),
-      }),
-    )
-  })
+      )
+    },
+  )
   it.each([
     null,
     { type: "invalid", message: "failure" },

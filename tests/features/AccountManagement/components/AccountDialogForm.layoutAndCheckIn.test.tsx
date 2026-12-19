@@ -1104,6 +1104,56 @@ describe("AccountDialog AccountForm", () => {
     expect(retry).toHaveBeenCalledOnce()
   })
 
+  it.each(["editor", "popup"])(
+    "offers independent password login in a new %s without switching modes",
+    async (surface) => {
+      const props = createProps()
+      props.mode = "add"
+      props.siteUrl = "https://ordinary.example"
+      props.draft.siteType = SITE_TYPES.SUB2API
+      props.draft.userId = ""
+      props.draft.sub2apiUseRefreshToken = false
+      props.draft.login = {
+        methodId: "password",
+        credentials: { username: "member@example.com", password: "example" },
+      }
+      props.onAcquireSub2apiSession = vi.fn()
+      const onContinue = vi.fn()
+      if (surface === "popup")
+        props.sub2apiSessionContinuation = {
+          isPending: false,
+          sidePanelSupported: true,
+          onContinue,
+        }
+      render(<AccountForm {...withSitePolicy(props)} />)
+      const button = await screen.findByTestId(
+        ACCOUNT_MANAGEMENT_TEST_IDS.sub2apiLoginSectionAcquireButton,
+      )
+      await userEvent.setup().click(button)
+      expect(props.onAcquireSub2apiSession).toHaveBeenCalledTimes(
+        surface === "editor" ? 1 : 0,
+      )
+      expect(onContinue).toHaveBeenCalledTimes(surface === "popup" ? 1 : 0)
+      expect(props.onImportSub2apiSession).not.toHaveBeenCalled()
+    },
+  )
+
+  it("guides a new Sub2API user to set up login without asking for a user ID", async () => {
+    const props = createProps()
+    props.mode = "add"
+    props.siteUrl = "https://ordinary.example"
+    props.draft.siteType = SITE_TYPES.SUB2API
+    props.draft.userId = ""
+    props.draft.sub2apiUseRefreshToken = true
+    props.onAcquireSub2apiSession = vi.fn()
+    render(<AccountForm {...withSitePolicy(props)} />)
+    expect(
+      await screen.findByText(
+        "accountDialog:form.session.sub2api.loginNeedsSetup",
+      ),
+    ).toBeVisible()
+  })
+
   it("shows Sub2API login prerequisites and focuses Account Login from the refresh fields", async () => {
     const props = createProps()
     props.siteUrl = "https://ordinary.example"

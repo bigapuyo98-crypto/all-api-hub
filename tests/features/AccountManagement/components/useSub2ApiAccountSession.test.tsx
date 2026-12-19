@@ -27,6 +27,7 @@ import { renderHook, waitFor } from "~~/tests/test-utils/render"
 const deps = vi.hoisted(() => ({
   hasPanelProof: vi.fn().mockResolvedValue(false),
   login: vi.fn(),
+  acquire: vi.fn(),
   readBrowser: vi.fn(),
   discard: vi.fn(),
   verify: vi.fn(),
@@ -65,6 +66,15 @@ vi.mock("~/lib/notify", async (importOriginal) => {
 vi.mock("~/services/accountCredentialRecovery/result", () => ({
   verifyRecoveredCredential: deps.verify,
 }))
+vi.mock(
+  "~/services/apiAdapters/sub2api/auth/backgroundPasswordLogin",
+  async (original) => ({
+    ...(await original<
+      typeof import("~/services/apiAdapters/sub2api/auth/backgroundPasswordLogin")
+    >()),
+    acquireSub2ApiPasswordAccountSession: deps.acquire,
+  }),
+)
 vi.mock("~/services/apiAdapters/sub2api/auth/credentialCleanup", () => ({
   discardSub2ApiLoginCredential: deps.discard,
 }))
@@ -122,13 +132,16 @@ describe("Sub2API account draft credential acquisition", () => {
       act(() =>
         result.current.updateDraft((draft) => ({
           ...draft,
-          ...(missing === "identity" ? { userId: "" } : { login: undefined }),
+          ...(missing === "identity"
+            ? { userId: "", login: { methodId: "google" } }
+            : { login: undefined }),
         })),
       )
       await act(async () =>
         result.current.session.handleAcquireSub2apiSession(),
       )
       expect(deps.login).not.toHaveBeenCalled()
+      expect(deps.acquire).not.toHaveBeenCalled()
       expect(toast.error).toHaveBeenCalledWith(
         testI18n.t("accountDialog:messages.sub2apiLoginSetupRequired"),
       )
@@ -192,7 +205,13 @@ describe("Sub2API account draft credential acquisition", () => {
       await result.current.session.handleImportSub2apiSession()
     })
     expect(result.current.draft.accessToken).toBe("browser-access")
-    expect(deps.readBrowser).toHaveBeenCalledOnce()
+    expect(deps.readBrowser).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        baseUrl: "https://ordinary.example",
+        useExistingTabs: true,
+        useTempWindow: true,
+      }),
+    )
     expect(deps.login).not.toHaveBeenCalled()
   })
   afterEach(async () => {
@@ -286,6 +305,172 @@ describe("Sub2API account draft credential acquisition", () => {
       { initialProps },
     )
   }
+
+  const discovered = {
+    status: "authenticated",
+    identity: "23",
+    username: "verified",
+    siteName: "Verified site",
+    credential: {
+      accessToken: "issued-access",
+      sub2apiAuth: {
+        refreshToken: "issued-refresh",
+        tokenExpiresAt: 2000000000000,
+      },
+    },
+    evidence: { credentialIssued: true },
+  }
+
+  it.each(["save", "edit identity", "keep names"])(
+    "adopts the discovered identity before rendering the password session (%s)",
+    async (action) => {
+      const { result, rerender } = renderAcquisitionWithSave()
+      await waitFor(() => expect(result.current).toBeTruthy())
+      const names =
+        action === "keep names"
+          ? { username: "Alias", siteName: "Custom" }
+          : { username: "", siteName: " " }
+      act(() =>
+        result.current.updateDraft((draft) => ({
+          ...draft,
+          ...names,
+          userId: "  ",
+          sub2apiUseRefreshToken: false,
+        })),
+      )
+      deps.acquire.mockResolvedValueOnce(discovered)
+      await act(async () =>
+        result.current.session.handleAcquireSub2apiSession(),
+      )
+      expect(deps.acquire).toHaveBeenCalledOnce()
+      expect(deps.login).not.toHaveBeenCalled()
+      expect(deps.readBrowser).not.toHaveBeenCalled()
+      expect(deps.verify).not.toHaveBeenCalled()
+      expect(result.current.draft).toMatchObject({
+        userId: "23",
+        accessToken: "issued-access",
+        sub2apiUseRefreshToken: true,
+        sub2apiRefreshToken: "issued-refresh",
+        sub2apiTokenExpiresAt: 2000000000000,
+        ...(action === "keep names"
+          ? names
+          : { username: "verified", siteName: "Verified site" }),
+      })
+      expect(deps.discard).not.toHaveBeenCalled()
+      expect(toast.info).not.toHaveBeenCalled()
+      if (action === "edit identity") {
+        act(() =>
+          result.current.updateDraft((draft) => ({ ...draft, userId: "42" })),
+        )
+        await waitFor(() =>
+          expect(deps.discard).toHaveBeenCalledExactlyOnceWith(
+            "https://sub2api.example",
+            discovered.credential,
+          ),
+        )
+        expect(result.current.draft).toMatchObject({
+          userId: "42",
+          accessToken: "",
+          sub2apiRefreshToken: "",
+          sub2apiTokenExpiresAt: null,
+        })
+        return
+      }
+      await act(async () => {
+        await result.current.save.handleSaveAccount()
+      })
+      expect(deps.save).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ userId: "23", ...discovered.credential }),
+      )
+      rerender({ isOpen: false })
+      expect(deps.discard).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    { accessToken: "  ", sub2apiAuth: { refreshToken: "renew" } },
+    { accessToken: "issued", sub2apiAuth: { refreshToken: "  " } },
+  ])(
+    "discards an incomplete login credential without adopting either token %j",
+    async (credential) => {
+      const { result } = renderAcquisitionWithSave()
+      await waitFor(() => expect(result.current).toBeTruthy())
+      deps.login.mockResolvedValueOnce({
+        ...discovered,
+        identity: "17",
+        credential,
+      })
+      await act(async () =>
+        result.current.session.handleAcquireSub2apiSession(),
+      )
+      expect(result.current.draft).toMatchObject({
+        accessToken: "",
+        sub2apiRefreshToken: "",
+      })
+      expect(deps.discard).toHaveBeenCalledExactlyOnceWith(
+        "https://sub2api.example",
+        credential,
+      )
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        testI18n.t("accountDialog:messages.sub2apiLoginSessionNotIssued"),
+      )
+    },
+  )
+
+  it("ignores an old website import after a change of origin", async () => {
+    const { result, rerender } = renderAcquisitionWithSave()
+    await waitFor(() => expect(result.current).toBeTruthy())
+    const pending = createDeferred<{
+      accessToken: string
+      userId: string
+      sub2apiAuth: { refreshToken: string }
+    }>()
+    deps.readBrowser.mockReturnValueOnce(pending.promise)
+    let work!: Promise<void>
+    act(() => {
+      work = result.current.session.handleImportSub2apiSession()
+    })
+    expect(deps.readBrowser).toHaveBeenCalledOnce()
+    rerender({ isOpen: true, url: "https://other.example" })
+    await act(async () => {
+      pending.resolve({
+        accessToken: "stale",
+        userId: "42",
+        sub2apiAuth: { refreshToken: "stale" },
+      })
+      await work
+    })
+    expect(result.current.draft).toMatchObject({
+      userId: "17",
+      accessToken: "",
+      sub2apiRefreshToken: "",
+    })
+    expect(deps.discard).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("discards a late password discovery after a change of origin", async () => {
+    const { result, rerender } = renderAcquisitionWithSave()
+    await waitFor(() => expect(result.current).toBeTruthy())
+    act(() => result.current.updateDraft((draft) => ({ ...draft, userId: "" })))
+    const pending = createDeferred<typeof discovered>()
+    deps.acquire.mockReturnValueOnce(pending.promise)
+    let work!: Promise<void>
+    act(() => {
+      work = result.current.session.handleAcquireSub2apiSession()
+    })
+    expect(deps.acquire).toHaveBeenCalledOnce()
+    rerender({ isOpen: true, url: "https://other.example" })
+    await act(async () => {
+      pending.resolve(discovered)
+      await work
+    })
+    expect(result.current.draft).toMatchObject({ userId: "", accessToken: "" })
+    expect(deps.discard).toHaveBeenCalledExactlyOnceWith(
+      "https://sub2api.example",
+      discovered.credential,
+    )
+  })
 
   it("scopes confirmed browser import and stored panel-proof evidence to the current site", async () => {
     deps.hasPanelProof.mockImplementation(
@@ -955,6 +1140,7 @@ describe("Sub2API account draft credential acquisition", () => {
       await pending
     })
     expect(updateAccessToken).not.toHaveBeenCalled()
+    expect(deps.verify).not.toHaveBeenCalled()
     expect(deps.discard).toHaveBeenCalledWith(
       "https://sub2api.example",
       credential,

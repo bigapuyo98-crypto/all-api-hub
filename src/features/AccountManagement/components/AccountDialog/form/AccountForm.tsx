@@ -3,6 +3,7 @@ import { useRef, type ReactNode, type Ref } from "react"
 import { useTranslation } from "react-i18next"
 
 import { Alert, Button, FormField, Input, Notice } from "~/components/ui"
+import type { DialogMode } from "~/constants/dialogModes"
 import { SITE_TYPES, type AccountSiteType } from "~/constants/siteType"
 import { AccountCheckInSection } from "~/features/AccountManagement/components/AccountDialog/checkin/AccountCheckInSection"
 import { AccountFormLayout } from "~/features/AccountManagement/components/AccountDialog/form/AccountFormLayout"
@@ -20,7 +21,11 @@ import {
   NovitaCredentialGuide,
   type NovitaCredentialActions,
 } from "~/features/AccountManagement/components/AccountDialog/form/NovitaCredentialGuide"
-import type { AccountDialogSitePolicy } from "~/features/AccountManagement/components/AccountDialog/form/sitePolicy"
+import {
+  getSub2ApiLoginSetupPromptState,
+  shouldOfferSub2ApiLoginSession,
+  type AccountDialogSitePolicy,
+} from "~/features/AccountManagement/components/AccountDialog/form/sitePolicy"
 import { AccountLoginSection } from "~/features/AccountManagement/components/AccountDialog/login/AccountLoginSection"
 import {
   AUTO_CREATE_ACCESS_TOKEN_STATUSES,
@@ -102,6 +107,7 @@ type AccountFormPresentationSitePolicy = Pick<
 >
 
 interface AccountFormProps {
+  mode: DialogMode
   continuous?: boolean
   /** Section this form opens on, forwarded from a guidance action. */
   focusSection?: AccountFormSectionId
@@ -201,6 +207,7 @@ interface AccountFormProps {
  * Account form body used inside the account dialog for creating/editing accounts.
  */
 export default function AccountForm({
+  mode,
   continuous = false,
   focusSection,
   guidance,
@@ -345,11 +352,18 @@ export default function AccountForm({
   const usesAccountLogin =
     usesLoginCheckIn || supportsAccountCredentialRecovery(loginTarget)
   const loginConfigured = isAccountLoginConfigured(draft.login, loginMethods)
-  const hasUserId = Boolean(userId.trim())
-  const canAcquireSub2apiSession =
-    canUseSub2ApiRefreshToken && hasUserId && loginConfigured
+  const setupPrompt = getSub2ApiLoginSetupPromptState({
+    mode,
+    draft,
+    loginConfigured,
+  })
+  const offerSub2apiSession = shouldOfferSub2ApiLoginSession({
+    mode,
+    url: loginTarget.site_url,
+    draft,
+  })
   const sub2apiSessionAction =
-    canAcquireSub2apiSession && onAcquireSub2apiSession
+    offerSub2apiSession && onAcquireSub2apiSession
       ? {
           onAcquire: onAcquireSub2apiSession,
           isAcquiring: isAcquiringSub2apiSession,
@@ -660,10 +674,9 @@ export default function AccountForm({
             onImportSession={onImportSub2apiSession}
             acquireSession={sub2apiSessionAction}
             loginSetup={
-              usesAccountLogin && onAcquireSub2apiSession
+              usesAccountLogin && onAcquireSub2apiSession && setupPrompt
                 ? {
-                    hasUserId,
-                    loginConfigured,
+                    prompt: setupPrompt,
                     onConfigure: handleConfigureLogin,
                   }
                 : undefined
@@ -796,7 +809,7 @@ export default function AccountForm({
           open={isLoginSectionOpen}
           onOpenChange={setIsLoginSectionOpen}
           sub2apiSession={
-            sub2apiUseRefreshToken && sub2apiSessionAction
+            sub2apiSessionAction
               ? sub2apiRefreshToken.trim()
                 ? { configured: true }
                 : { configured: false, action: sub2apiSessionAction }

@@ -12,6 +12,7 @@ import {
   Sub2ApiSessionContinuationError,
   type Sub2ApiSessionActionState,
 } from "../login/Sub2ApiSessionAction"
+import type { getSub2ApiLoginSetupPromptState } from "./sitePolicy"
 import { Sub2ApiManualSessionFields } from "./Sub2ApiManualSessionFields"
 import type { AccountFormFieldAttributes } from "./useAccountFormFeedback"
 
@@ -39,8 +40,7 @@ export function Sub2ApiRefreshTokenFields({
   onImportSession: () => void
   acquireSession?: Sub2ApiSessionActionState
   loginSetup?: {
-    hasUserId: boolean
-    loginConfigured: boolean
+    prompt: NonNullable<ReturnType<typeof getSub2ApiLoginSetupPromptState>>
     onConfigure: () => void
   }
   isAcquiring: boolean
@@ -54,7 +54,10 @@ export function Sub2ApiRefreshTokenFields({
   const hasToken = Boolean(refreshToken.trim())
   const continuation = acquireSession?.continuation
   const canConfigure =
-    !hasToken && !acquireSession && loginSetup && !loginSetup.loginConfigured
+    !hasToken &&
+    !acquireSession &&
+    loginSetup &&
+    loginSetup.prompt !== "identity"
   const canAcquire =
     acquireSession &&
     !isImporting &&
@@ -75,11 +78,13 @@ export function Sub2ApiRefreshTokenFields({
   const loginHelp = continuation
     ? getSub2ApiSessionHandoffHelp(t, continuation)
     : t("accountDialog:form.session.sub2api.loginSessionHelp")
-  const setupHelp = loginSetup?.hasUserId
-    ? t("accountDialog:form.session.sub2api.loginNeedsSetup")
-    : loginSetup?.loginConfigured
-      ? t("accountDialog:form.session.sub2api.loginNeedsUserId")
-      : t("accountDialog:form.session.sub2api.loginNeedsUserIdAndSetup")
+  const setupHelp =
+    loginSetup &&
+    {
+      setup: t("accountDialog:form.session.sub2api.loginNeedsSetup"),
+      identity: t("accountDialog:form.session.sub2api.loginNeedsUserId"),
+      both: t("accountDialog:form.session.sub2api.loginNeedsUserIdAndSetup"),
+    }[loginSetup.prompt]
   const sessionModes = [
     {
       independent: false,
@@ -250,7 +255,7 @@ export function Sub2ApiRefreshTokenFields({
                   ? t("accountDialog:form.session.sub2api.validationAcquire")
                   : canConfigure
                     ? t("accountDialog:form.session.sub2api.validationSetup")
-                    : loginSetup?.loginConfigured && !loginSetup.hasUserId
+                    : loginSetup?.prompt === "identity"
                       ? t("accountDialog:form.session.sub2api.validationUserId")
                       : t(
                           "accountDialog:form.session.sub2api.validationManual",

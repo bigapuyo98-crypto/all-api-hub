@@ -78,6 +78,7 @@ export function AccountDialogEditor({
     ?.accessTokenVerificationGuide
   return (
     <AccountForm
+      mode={mode}
       continuous
       compact={tokenSetup.tokenStep}
       onCompleteCompactToken={

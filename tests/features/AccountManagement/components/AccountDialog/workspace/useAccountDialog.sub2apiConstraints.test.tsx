@@ -1,8 +1,9 @@
 import type { ReactNode } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { DIALOG_MODES } from "~/constants/dialogModes"
 import { SITE_TYPES } from "~/constants/siteType"
+import { createEmptyAccountDialogDraft } from "~/features/AccountManagement/components/AccountDialog/models"
 import { useAccountDialog } from "~/features/AccountManagement/components/AccountDialog/workspace/useAccountDialog"
 import { ACCOUNT_BROWSER_SESSION_SOURCES } from "~/services/accountBrowserSession/types"
 import {
@@ -38,6 +39,7 @@ const {
 vi.mock("~/lib/notify", () => ({
   default: {
     success: mockToastSuccess,
+    info: vi.fn(),
     error: mockToastError,
     loading: vi.fn(),
   },
@@ -118,6 +120,108 @@ describe("useAccountDialog Sub2API constraints", () => {
     )
     await accountStorage.clearAllData()
     ;(globalThis.browser.tabs.sendMessage as any) = vi.fn()
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("resumes one password acquisition after popup handoff and owns the verified user until the ID changes", async () => {
+    const recoveryState = {
+      recoveryAction: "sub2api-login" as const,
+      url: "https://sub2.example",
+      checkInSelectionChanged: false,
+      checkInDiscoveryBaseSelection: null,
+      draft: {
+        ...createEmptyAccountDialogDraft(SITE_TYPES.SUB2API),
+        sub2apiUseRefreshToken: true,
+        login: {
+          methodId: "password",
+          credentials: { username: "alice@example.com", password: "example" },
+        },
+      },
+    }
+    const transport = vi.fn(async (url: string, init: RequestInit) => {
+      const data: Record<string, unknown> = {
+        "/api/v1/settings/public": { site_name: "Example" },
+        "/api/v1/auth/login": {
+          access_token: "issued",
+          refresh_token: "renew",
+          expires_in: 3600,
+          user: { id: 23 },
+        },
+        "/api/v1/auth/me": { id: "23", email: "alice@example.com" },
+        "/api/v1/auth/logout": {},
+      }
+      const path = new URL(url).pathname
+      if (!data[path] || init.credentials !== "omit")
+        throw new Error("Unexpected transport")
+      return Response.json({ code: 0, message: "ok", data: data[path] })
+    })
+    vi.stubGlobal("fetch", transport)
+    const { result } = renderHook(() =>
+      useAccountDialog({
+        mode: DIALOG_MODES.ADD,
+        isOpen: true,
+        onClose: vi.fn(),
+        recoveryState,
+      }),
+    )
+    await waitFor(() =>
+      expect(result.current?.state.draft).toMatchObject({
+        userId: "23",
+        username: "alice",
+        siteName: "Example",
+        accessToken: "issued",
+        sub2apiRefreshToken: "renew",
+        sub2apiUseRefreshToken: true,
+      }),
+    )
+    expect(transport.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      "/api/v1/settings/public",
+      "/api/v1/auth/login",
+      "/api/v1/auth/me",
+    ])
+    expect(mockResolveAccountBrowserSession).not.toHaveBeenCalled()
+    act(() => result.current.setters.setUserId("24"))
+    await waitFor(() => expect(transport).toHaveBeenCalledTimes(4))
+    expect(transport.mock.calls.at(-1)?.[0]).toBe(
+      "https://sub2.example/api/v1/auth/logout",
+    )
+    expect(result.current.state.draft).toMatchObject({
+      accessToken: "",
+      sub2apiRefreshToken: "",
+      userId: "24",
+    })
+  })
+
+  it("prepares a popup handoff for a new password login without changing the original session mode", async () => {
+    const { result } = renderHook(() =>
+      useAccountDialog({
+        mode: DIALOG_MODES.ADD,
+        isOpen: true,
+        onClose: vi.fn(),
+      }),
+    )
+    await waitFor(() => expect(result.current).toBeTruthy())
+    await act(async () => {
+      result.current.setters.setUrl("https://sub2.example")
+      result.current.setters.setSiteType(SITE_TYPES.SUB2API)
+    })
+    act(() => result.current.setters.setSub2apiUseRefreshToken(false))
+    act(() => result.current.setters.setLogin({ methodId: "google" }))
+    expect(result.current.state.sub2apiLoginRecoveryState).toBeNull()
+    const login = {
+      methodId: "password",
+      credentials: { username: "alice@example.com", password: "example" },
+    }
+    act(() => result.current.setters.setLogin(login))
+    expect(result.current.state.sub2apiLoginRecoveryState).toMatchObject({
+      recoveryAction: "sub2api-login",
+      url: "https://sub2.example",
+      draft: { login, userId: "", sub2apiUseRefreshToken: true },
+    })
+    expect(result.current.state.draft.sub2apiUseRefreshToken).toBe(false)
+    act(() => result.current.setters.setUserId("17"))
+    expect(result.current.state.sub2apiLoginRecoveryState).toBeNull()
   })
 
   it("does not dispatch a Sub2API session import for another site", async () => {
