@@ -27,6 +27,7 @@ import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import { userPreferences } from "~/services/preferences/userPreferences"
 import { PRODUCT_ANALYTICS_MODE_IDS } from "~/services/productAnalytics/contracts"
 import { type ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
+import { type SiteAccount } from "~/types"
 import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
@@ -106,6 +107,7 @@ export async function runRetryCheckins(
   const updates: Record<string, CheckinAccountResult> = {}
   const attemptedAccountIds: string[] = []
   const accountIdsToRefresh: string[] = []
+  const runnableAccounts: SiteAccount[] = []
   let successfulAttemptCount = 0
   const loginProviderOwners =
     await accountCheckinRunWorkflow.resolveLoginProviderOwners(allAccounts)
@@ -148,16 +150,23 @@ export async function runRetryCheckins(
       continue
     }
 
-    const outcome = await accountCheckinRunWorkflow.runAccountCheckin(
-      account,
-      accountDisplayNameById.get(account.id) ?? account.id,
-      tempWindowRequestSource,
-      protectionBypassExecution,
-      {
-        requireStatusConfirmationBeforeMutation: true,
-        loginProviderOwners,
-      },
-    )
+    runnableAccounts.push(account)
+  }
+
+  const outcomes =
+    runnableAccounts.length > 0
+      ? await accountCheckinRunWorkflow.runAccountCheckins({
+          accounts: runnableAccounts,
+          accountDisplayNameById,
+          tempWindowRequestSource,
+          protectionBypassExecution,
+          loginProviderOwners,
+          requireStatusConfirmationBeforeMutation: true,
+        })
+      : []
+
+  for (const outcome of outcomes) {
+    const accountId = outcome.result.accountId
     // This account spent one of the day's attempts, whatever the outcome.
     if (!outcome.reused) attemptedAccountIds.push(accountId)
     updates[accountId] = outcome.result
@@ -165,7 +174,7 @@ export async function runRetryCheckins(
       if (!outcome.reused) successfulAttemptCount++
     }
     if (shouldRefreshAccountAfterCheckin(outcome)) {
-      accountIdsToRefresh.push(outcome.result.accountId)
+      accountIdsToRefresh.push(accountId)
     }
   }
 

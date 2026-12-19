@@ -10,6 +10,7 @@ import {
   type RunAccountCheckinOptions,
 } from "~/services/checkin/autoCheckin/execution/accountExecution"
 import { canAutomaticallyRetryCheckinResult } from "~/services/checkin/autoCheckin/execution/resultPolicy"
+import { runAccountsWithSameSitePacing } from "~/services/checkin/autoCheckin/execution/sameSitePacing"
 import { resolveProviderErrorResult } from "~/services/checkin/autoCheckin/providers/shared"
 import { type ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
 import { starPromotionState } from "~/services/starPromotion/state"
@@ -30,6 +31,40 @@ export function shouldRefreshAccountAfterCheckin(
     !outcome.skipPostCheckInRefresh &&
     outcome.result.status === CHECKIN_RESULT_STATUS.SUCCESS
   )
+}
+
+/** 将单账号执行期未捕获异常归类为可筛选的失败结果，避免中断同批次其余账号。 */
+function buildUnexpectedCheckinErrorOutcome(
+  account: SiteAccount,
+  accountName: string,
+  error: unknown,
+): AccountCheckinExecutionOutcome {
+  const { reasonCode, messageKey, messageParams } = resolveProviderErrorResult({
+    error,
+    mutationDispatched: false,
+  })
+  const methodId = resolveSelectedCheckInMethod({
+    config: account.checkIn,
+    siteType: account.site_type,
+    siteUrl: account.site_url,
+  })
+  return {
+    result: {
+      accountId: account.id,
+      accountName,
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      ...(methodId ? { methodId } : {}),
+      ...(reasonCode ? { reasonCode } : {}),
+      ...(messageKey ? { messageKey } : {}),
+      ...(messageParams ? { messageParams } : {}),
+      rawMessage: getErrorMessage(error),
+      retryable: canAutomaticallyRetryCheckinResult(
+        { status: CHECKIN_RESULT_STATUS.FAILED, reasonCode },
+        methodId ?? undefined,
+      ),
+      timestamp: Date.now(),
+    },
+  }
 }
 
 /** Owns run-level account execution, observation and best-effort result effects. */
@@ -171,13 +206,15 @@ class AccountCheckinRunWorkflow {
     tempWindowRequestSource: TempWindowRequestSource
     protectionBypassExecution: ProtectionBypassExecution
     loginProviderOwners: ReadonlyMap<string, SiteAccount>
+    requireStatusConfirmationBeforeMutation?: boolean
     allowAutomaticDiscovery?: boolean
     requireAutomaticExecution?: boolean
     selectedConfirmations?: ReadonlyMap<string, CheckInMethodId>
     expectedMethodIdsByAccount?: Partial<Record<string, CheckInMethodId>>
   }): Promise<AccountCheckinExecutionOutcome[]> {
-    return Promise.all(
-      params.accounts.map(async (account) => {
+    return runAccountsWithSameSitePacing(
+      params.accounts,
+      async (account) => {
         const accountName =
           params.accountDisplayNameById.get(account.id) ?? account.id
         try {
@@ -187,6 +224,8 @@ class AccountCheckinRunWorkflow {
             params.tempWindowRequestSource,
             params.protectionBypassExecution,
             {
+              requireStatusConfirmationBeforeMutation:
+                params.requireStatusConfirmationBeforeMutation,
               allowAutomaticDiscovery: params.allowAutomaticDiscovery,
               requireAutomaticExecution: params.requireAutomaticExecution,
               confirmAfterDiscovery: params.selectedConfirmations?.get(
@@ -197,37 +236,13 @@ class AccountCheckinRunWorkflow {
             },
           )
         } catch (error) {
-          // An unexpected throw never dispatched a mutation, so it is a plain
-          // failure that still has to carry a filterable reason.
-          const { reasonCode, messageKey, messageParams } =
-            resolveProviderErrorResult({
-              error,
-              mutationDispatched: false,
-            })
-          const methodId = resolveSelectedCheckInMethod({
-            config: account.checkIn,
-            siteType: account.site_type,
-            siteUrl: account.site_url,
-          })
-          return {
-            result: {
-              accountId: account.id,
-              accountName,
-              status: CHECKIN_RESULT_STATUS.FAILED,
-              ...(methodId ? { methodId } : {}),
-              ...(reasonCode ? { reasonCode } : {}),
-              ...(messageKey ? { messageKey } : {}),
-              ...(messageParams ? { messageParams } : {}),
-              rawMessage: getErrorMessage(error),
-              retryable: canAutomaticallyRetryCheckinResult(
-                { status: CHECKIN_RESULT_STATUS.FAILED, reasonCode },
-                methodId ?? undefined,
-              ),
-              timestamp: Date.now(),
-            },
-          }
+          return buildUnexpectedCheckinErrorOutcome(account, accountName, error)
         }
-      }),
+      },
+      {
+        shouldPaceAfter: (outcome) =>
+          outcome.result.status !== CHECKIN_RESULT_STATUS.SKIPPED,
+      },
     )
   }
 }

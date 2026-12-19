@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   connectNativeHost,
   getRuntimeLastErrorMessage,
+  pingRuntimeKeepAlive,
 } from "~/utils/browser/runtime"
 
 describe("native messaging runtime adapters", () => {
@@ -42,5 +43,30 @@ describe("native messaging runtime adapters", () => {
 
     expect(connectNativeHost("bridge.host")).toBeUndefined()
     expect(getRuntimeLastErrorMessage()).toBeUndefined()
+  })
+
+  it("pings runtime.getPlatformInfo safely for MV3 keepalive", async () => {
+    const getPlatformInfo = vi.fn().mockResolvedValue({ os: "mac" })
+    vi.stubGlobal("browser", { runtime: { getPlatformInfo } })
+
+    expect(() => pingRuntimeKeepAlive()).not.toThrow()
+    expect(getPlatformInfo).toHaveBeenCalledTimes(1)
+
+    const rejecting = vi.fn().mockRejectedValue(new Error("async failure"))
+    vi.stubGlobal("browser", { runtime: { getPlatformInfo: rejecting } })
+    expect(() => pingRuntimeKeepAlive()).not.toThrow()
+    await Promise.resolve()
+
+    const throwing = vi.fn(() => {
+      throw new Error("sync failure")
+    })
+    vi.stubGlobal("browser", { runtime: { getPlatformInfo: throwing } })
+    expect(() => pingRuntimeKeepAlive()).not.toThrow()
+
+    vi.stubGlobal("browser", { runtime: {} })
+    expect(() => pingRuntimeKeepAlive()).not.toThrow()
+
+    vi.stubGlobal("browser", undefined)
+    expect(() => pingRuntimeKeepAlive()).not.toThrow()
   })
 })

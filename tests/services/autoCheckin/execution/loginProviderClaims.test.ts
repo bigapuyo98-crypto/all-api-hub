@@ -97,20 +97,32 @@ describe("AgentRouter login provider claims", () => {
     })
   })
 
-  it("lets each provider run its own account", async () => {
-    const github = agentRouterAccount("a", ACCOUNT_LOGIN_PROVIDERS.Github)
-    const linuxdo = agentRouterAccount("b", ACCOUNT_LOGIN_PROVIDERS.LinuxDo)
-    mockedAccountStorage.getAllAccounts.mockResolvedValue([github, linuxdo])
+  it("lets each provider run its own account with same-site random pacing", async () => {
+    vi.useFakeTimers()
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.2)
+    try {
+      const github = agentRouterAccount("a", ACCOUNT_LOGIN_PROVIDERS.Github)
+      const linuxdo = agentRouterAccount("b", ACCOUNT_LOGIN_PROVIDERS.LinuxDo)
+      mockedAccountStorage.getAllAccounts.mockResolvedValue([github, linuxdo])
 
-    await runCheckinsForTest({})
+      const pendingRun = runCheckinsForTest({})
+      await vi.advanceTimersByTimeAsync(79_999)
+      expect(mockedMethods.executeSelectedCheckIn).toHaveBeenCalledTimes(1)
 
-    expect(mockedMethods.executeSelectedCheckIn).toHaveBeenCalledTimes(2)
-    expect(schedulerTestState.storedStatus.perAccount.a).toMatchObject({
-      status: "success",
-    })
-    expect(schedulerTestState.storedStatus.perAccount.b).toMatchObject({
-      status: "success",
-    })
+      await vi.advanceTimersByTimeAsync(1)
+      await pendingRun
+
+      expect(mockedMethods.executeSelectedCheckIn).toHaveBeenCalledTimes(2)
+      expect(schedulerTestState.storedStatus.perAccount.a).toMatchObject({
+        status: "success",
+      })
+      expect(schedulerTestState.storedStatus.perAccount.b).toMatchObject({
+        status: "success",
+      })
+    } finally {
+      randomSpy.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it("runs the account whose browser identity the last login proved", async () => {

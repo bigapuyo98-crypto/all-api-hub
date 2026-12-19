@@ -1001,4 +1001,64 @@ describe("execution/runAccountWorkflow", () => {
       }),
     )
   })
+
+  it("turns unexpected runAccountCheckin throws into failed outcomes and does not pace after skipped results", async () => {
+    vi.useFakeTimers()
+    try {
+      const skippedAccount = buildSiteAccount({
+        id: "same-site-skipped",
+        site_name: "Same Site Skipped",
+        site_url: "https://same-site.example.com",
+        site_type: SITE_TYPES.NEW_API,
+        checkIn: runnableCheckIn(true, SITE_TYPES.NEW_API),
+      })
+      const throwingAccount = buildSiteAccount({
+        id: "same-site-throwing",
+        site_name: "Same Site Throwing",
+        site_url: "https://same-site.example.com",
+        site_type: SITE_TYPES.NEW_API,
+        checkIn: runnableCheckIn(true, SITE_TYPES.NEW_API),
+      })
+
+      const runOneSpy = vi
+        .spyOn(accountCheckinRunWorkflow, "runAccountCheckin")
+        .mockResolvedValueOnce({
+          result: {
+            accountId: skippedAccount.id,
+            accountName: skippedAccount.site_name,
+            status: CHECKIN_RESULT_STATUS.SKIPPED,
+            reasonCode: AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
+            timestamp: 1_000,
+          },
+        })
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+
+      const outcomes = await accountCheckinRunWorkflow.runAccountCheckins({
+        accounts: [skippedAccount, throwingAccount],
+        accountDisplayNameById: new Map([
+          [skippedAccount.id, skippedAccount.site_name],
+        ]),
+        tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Background,
+        protectionBypassExecution: SCHEDULED_EXECUTION,
+        loginProviderOwners: new Map(),
+      })
+
+      expect(runOneSpy).toHaveBeenCalledTimes(2)
+      expect(outcomes[0]?.result).toMatchObject({
+        accountId: skippedAccount.id,
+        status: CHECKIN_RESULT_STATUS.SKIPPED,
+      })
+      expect(outcomes[1]?.result).toMatchObject({
+        accountId: throwingAccount.id,
+        accountName: throwingAccount.id,
+        status: CHECKIN_RESULT_STATUS.FAILED,
+        methodId: AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+        reasonCode: "network_error",
+        retryable: true,
+      })
+      runOneSpy.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

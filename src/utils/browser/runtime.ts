@@ -229,6 +229,17 @@ export async function openRuntimeOptionsPage(): Promise<void> {
   await browser.runtime.openOptionsPage()
 }
 
+/** 触发一次只读 runtime.getPlatformInfo 调用，重置 MV3 后台空闲计时器。 */
+export function pingRuntimeKeepAlive(): void {
+  try {
+    void Promise.resolve(browser.runtime.getPlatformInfo()).catch(
+      () => undefined,
+    )
+  } catch {
+    // 忽略未实现 getPlatformInfo 的宿主环境同步抛错。
+  }
+}
+
 /**
  * Returns whether the extension is allowed to run in incognito/private windows.
  *

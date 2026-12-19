@@ -490,4 +490,124 @@ describe("retryBatch", () => {
 
     vi.useRealTimers()
   })
+
+  it("paces same-site retry accounts by 55-180s while running distinct sites immediately", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2024, 0, 1, 9, 30, 0))
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0)
+
+    try {
+      mockedUserPreferences.getPreferences.mockResolvedValue({
+        autoCheckin: {
+          ...(DEFAULT_PREFERENCES as any).autoCheckin,
+          globalEnabled: true,
+          notifyUiOnCompletion: false,
+          retryStrategy: {
+            enabled: true,
+            intervalMinutes: 30,
+            maxAttemptsPerDay: 3,
+          },
+        },
+      })
+
+      const sameA: any = {
+        id: "same-a",
+        disabled: false,
+        site_name: "Same Site A",
+        site_url: "https://same.example.com",
+        site_type: SITE_TYPES.VELOERA,
+        account_info: { username: "a" },
+        checkIn: runnableCheckIn(),
+      }
+      const sameB: any = {
+        id: "same-b",
+        disabled: false,
+        site_name: "Same Site B",
+        site_url: "https://same.example.com/console",
+        site_type: SITE_TYPES.VELOERA,
+        account_info: { username: "b" },
+        checkIn: runnableCheckIn(),
+      }
+      const other: any = {
+        id: "other-c",
+        disabled: false,
+        site_name: "Other Site",
+        site_url: "https://other.example.com",
+        site_type: SITE_TYPES.VELOERA,
+        account_info: { username: "c" },
+        checkIn: runnableCheckIn(),
+      }
+      const accountsById = new Map([
+        [sameA.id, sameA],
+        [sameB.id, sameB],
+        [other.id, other],
+      ])
+      mockedAccountStorage.getAllAccounts.mockResolvedValue([
+        sameA,
+        sameB,
+        other,
+      ])
+      mockedAccountStorage.getAccountById.mockImplementation(async (id) =>
+        accountsById.get(id),
+      )
+      resolveProviderForTest.mockReturnValue({
+        getReadiness: () => ({ ready: true }),
+      })
+
+      const started: string[] = []
+      const runSpy = vi
+        .spyOn(accountCheckinRunWorkflow, "runAccountCheckin")
+        .mockImplementation(async (account, accountName) => {
+          started.push(account.id)
+          return {
+            result: {
+              accountId: account.id,
+              accountName,
+              status: "success",
+              timestamp: Date.now(),
+            },
+          }
+        })
+
+      schedulerTestState.storedStatus = {
+        lastDailyRunDay: "2024-01-01",
+        retryState: {
+          day: "2024-01-01",
+          pendingAccountIds: [sameA.id, sameB.id, other.id],
+          attemptsByAccount: {},
+        },
+        perAccount: {},
+        summary: {
+          totalEligible: 3,
+          executed: 3,
+          successCount: 0,
+          failedCount: 3,
+          skippedCount: 0,
+          needsRetry: true,
+        },
+        accountsSnapshot: [
+          { accountId: sameA.id, accountName: sameA.site_name },
+          { accountId: sameB.id, accountName: sameB.site_name },
+          { accountId: other.id, accountName: other.site_name },
+        ],
+      } as any
+
+      const pendingRetry = (autoCheckinScheduler as any).runRetryCheckins()
+      await vi.advanceTimersByTimeAsync(54_999)
+      expect(started).toEqual(["same-a", "other-c"])
+
+      await vi.advanceTimersByTimeAsync(1)
+      await pendingRetry
+
+      expect(started).toEqual(["same-a", "other-c", "same-b"])
+      expect(schedulerTestState.storedStatus.summary).toMatchObject({
+        successCount: 3,
+        failedCount: 0,
+      })
+      runSpy.mockRestore()
+    } finally {
+      randomSpy.mockRestore()
+      vi.useRealTimers()
+    }
+  })
 })
