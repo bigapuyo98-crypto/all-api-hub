@@ -870,14 +870,14 @@ test("keeps long Chinese summaries readable and opens independent plan amounts",
   for (const label of labels)
     await expect(details.getByRole("group", { name: label })).toBeVisible()
   await expect(details.getByRole("meter")).toHaveCount(2)
-  await expect(details).toContainText("12,345.679")
+  await expect(details).toContainText("12,345.68")
   await expectAlignedPlanMeters(details)
   await page.setViewportSize({ width: 320, height: 1500 })
   const longName = (await details
     .getByText(labels[0]!, { exact: true })
     .boundingBox())!
   const amount = (await details
-    .getByText("USD 12,345.679", { exact: true })
+    .getByText("USD 12,345.68", { exact: true })
     .boundingBox())!
   expect.soft(amount.y).toBeGreaterThanOrEqual(longName.y + longName.height - 1)
   await page.setViewportSize({ width: 620, height: 1500 })
@@ -886,7 +886,7 @@ test("keeps long Chinese summaries readable and opens independent plan amounts",
   expect
     .soft(
       await details
-        .getByText("USD 12,345.679", { exact: true })
+        .getByText("USD 12,345.68", { exact: true })
         .evaluate((el) => el.getClientRects().length),
     )
     .toBe(1)

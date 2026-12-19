@@ -724,9 +724,15 @@ it.each([
       expect(screen.getByRole("img", { name: lastKnown })).toBeVisible()
     await userEvent.setup().click(button)
     const details = screen.getByRole("region")
+    const formattedDetail =
+      value === "0"
+        ? "USD 0.00"
+        : value === "0.000001"
+          ? "<USD 0.01"
+          : `USD ${value}`
     expect(
       within(details).getByText(
-        `USD ${value === "0" ? "0.00" : value}${cachedAmount ? " (Stale)" : ""}`,
+        `${formattedDetail}${cachedAmount ? " (Stale)" : ""}`,
       ),
     ).toBeVisible()
     if (inactive) expect(details).toHaveTextContent(inactiveLabel)
@@ -818,7 +824,8 @@ it("abbreviates a large wallet while preserving its exact value and original ref
     screen.getByRole("button", { name: "account:financial.refreshAccount" }),
   )
   expect(onRefresh).toHaveBeenCalledOnce()
-  expect(screen.getByRole("region")).toHaveTextContent("1,234,567.891")
+  expect(screen.getByRole("region")).toHaveTextContent("1,234,567.89")
+  expect(screen.getByRole("region")).not.toHaveTextContent("1,234,567.891")
 })
 
 it("retains keyboard focus when a refreshed balance stops needing abbreviation", async () => {
@@ -892,7 +899,8 @@ it.each(["expired", "reset"] as const)(
       }),
     )
     const hint = await screen.findByRole("region")
-    expect(hint).toHaveTextContent("1,234,567.891")
+    expect(hint).toHaveTextContent("1,234,567.89")
+    expect(hint).not.toHaveTextContent("1,234,567.891")
     expect(hint).toHaveTextContent(
       state === "expired"
         ? enBalanceHistory.native.expired
@@ -1309,7 +1317,10 @@ it.each([
       .click(screen.getByRole("button", { name: "Balance details" }))
     const details = screen.getByRole("region", { name: "Balance details" })
     expect(details).toHaveTextContent(asset)
-    if (value === "8.123456") expect(details).toHaveTextContent("8.123456")
+    if (value === "8.123456") {
+      expect(details).toHaveTextContent("8.12")
+      expect(details).not.toHaveTextContent("8.123456")
+    }
     if (asset === CURRENCIES.USD && currency === CURRENCIES.CNY)
       expect(within(details).getByText(/^USD\s*8(?:\.00)?$/)).toBeVisible()
   },
@@ -1725,7 +1736,10 @@ it("keeps the exact native currency in details while the row uses console displa
   expect(screen.getByText("¥26.4K")).toBeVisible()
   await user.click(screen.getByRole("button", { name: "Balance details" }))
   const details = screen.getByRole("region", { name: "Balance details" })
-  expect(within(details).getByText(/USD.*3,671\.208938/)).toBeVisible()
+  expect(within(details).getByText(/USD.*3,671\.21/)).toBeVisible()
+  expect(details).not.toHaveTextContent("3,671.208938")
+  expect(within(details).getByText(/≈.*CNY.*26,432\.70/)).toBeVisible()
+  expect(details).not.toHaveTextContent("26,432.7043536")
 })
 
 it.each([true, false])(
@@ -1801,7 +1815,8 @@ it.each([true, false])(
     const manualSection = within(details).getByRole("region", {
       name: enAccount.financial.manual,
     })
-    expect(within(manualSection).getByText(/USD.*123,456\.789/)).toBeVisible()
+    expect(within(manualSection).getByText(/USD.*123,456\.79/)).toBeVisible()
+    expect(manualSection).not.toHaveTextContent("123,456.789")
     if (withProvider) {
       const providerAmount = within(details).getByText(/USD.*120\.5/)
       expect(providerAmount).toBeVisible()

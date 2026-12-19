@@ -148,8 +148,9 @@ describe("ApiCredentialProfilesStatsSection", () => {
         withUserPreferencesProvider: false,
         withThemeProvider: false,
       })
-      if (sameWindow) expect(screen.getByText(/USD\s+3$/)).toBeInTheDocument()
-      else expect(screen.queryByText(/USD\s+3$/)).not.toBeInTheDocument()
+      if (sameWindow)
+        expect(screen.getByText(/USD\s+3\.00$/)).toBeInTheDocument()
+      else expect(screen.queryByText(/USD\s+3\.00$/)).not.toBeInTheDocument()
     },
   )
   it("uses native available totals without adding their components", () => {
@@ -200,7 +201,7 @@ describe("ApiCredentialProfilesStatsSection", () => {
       withUserPreferencesProvider: false,
       withThemeProvider: false,
     })
-    expect(screen.getByText(/CNY\s+110$/)).toBeInTheDocument()
+    expect(screen.getByText(/CNY\s+110\.00$/)).toBeInTheDocument()
     expect(
       screen.getByText("account:financial.availableTotal"),
     ).toBeInTheDocument()

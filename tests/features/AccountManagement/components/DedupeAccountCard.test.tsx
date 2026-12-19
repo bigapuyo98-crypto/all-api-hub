@@ -364,7 +364,8 @@ describe("DedupeAccountCard today statistics", () => {
         name: testI18n.t("keyManagement:actions.details"),
       }),
     )
-    expect(screen.getByText(/13.1234567/)).toBeVisible()
+    expect(screen.getAllByText(/13\.12/).length).toBeGreaterThanOrEqual(2)
+    expect(screen.queryByText(/13\.1234567/)).not.toBeInTheDocument()
   })
   it("shows native balances and settled amounts with their units and intervals", async () => {
     const start = new Date()
@@ -437,7 +438,8 @@ describe("DedupeAccountCard today statistics", () => {
     const consumption = screen
       .getByText("account:dedupe.details.todayConsumption")
       .closest("dt")!.parentElement
-    expect(consumption).toHaveTextContent(/CNY\s*1.23456789/)
+    expect(consumption).toHaveTextContent(/CNY\s*1\.23/)
+    expect(consumption).not.toHaveTextContent("1.23456789")
     expect(consumption).not.toHaveTextContent("account:financial.legacy")
     expect(consumption).toHaveTextContent(
       Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -607,7 +609,12 @@ describe("DedupeAccountCard today statistics", () => {
       )
       expect(
         consumptionLabel.closest("dt")?.nextElementSibling,
-      ).toHaveTextContent(native ? "0.123456789123456789" : "987654321")
+      ).toHaveTextContent(native ? "0.12" : "987654321")
+      if (native) {
+        expect(
+          consumptionLabel.closest("dt")?.nextElementSibling,
+        ).not.toHaveTextContent("0.123456789123456789")
+      }
       if (coverage === "partial") {
         expect(
           consumptionLabel.closest("dt")?.nextElementSibling,

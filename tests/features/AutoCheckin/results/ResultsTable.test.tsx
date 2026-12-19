@@ -197,7 +197,7 @@ describe("AutoCheckin ResultsTable", () => {
     },
   )
   it.each([
-    { currency: undefined, expected: "+CNY 7" },
+    { currency: undefined, expected: "+CNY 7.00" },
     { currency: CURRENCIES.USD, expected: "+$1.00" },
   ])(
     "shows a yuan award as $expected in the selected display mode",
@@ -458,7 +458,7 @@ describe("AutoCheckin ResultsTable", () => {
       />,
       { withUserPreferencesProvider: false, withThemeProvider: false },
     )
-    expect(await screen.findByText("+USD 2")).toBeVisible()
+    expect(await screen.findByText("+USD 2.00")).toBeVisible()
     expect(screen.getByText("+42 credits")).toBeVisible()
     expect(
       screen.getByText("autoCheckin:execution.status.failed"),
@@ -973,7 +973,7 @@ describe("AutoCheckin ResultsTable", () => {
       />,
       { withUserPreferencesProvider: false, withThemeProvider: false },
     )
-    expect(screen.getByText("+USD 0")).toBeVisible()
+    expect(screen.getByText("+USD 0.00")).toBeVisible()
     expect(
       screen.getByText("autoCheckin:execution.awards.amountUnknown"),
     ).toBeVisible()

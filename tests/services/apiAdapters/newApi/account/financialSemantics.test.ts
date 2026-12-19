@@ -191,7 +191,7 @@ describe("New API family financial contract", () => {
         "Expected a known balance asset",
       )
       expect(formatAssetAmount({ asset: position.asset, value }, "en-US")).toBe(
-        siteType === SITE_TYPES.UNKNOWN ? "5,000,000 quota" : "USD 10",
+        siteType === SITE_TYPES.UNKNOWN ? "5,000,000 quota" : "USD\u00a010.00",
       )
       expect(result.balanceRefreshParts?.[0]?.positions[0]?.asset).toEqual(
         position.asset,

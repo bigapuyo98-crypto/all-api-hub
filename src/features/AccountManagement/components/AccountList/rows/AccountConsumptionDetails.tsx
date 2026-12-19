@@ -25,11 +25,10 @@ import {
   formatBalanceSource,
   formatBalanceWindow,
 } from "~/utils/core/balancePresentation"
-import { formatCompactAssetAmount } from "~/utils/core/money"
+import { formatAssetAmount, formatCompactAssetAmount } from "~/utils/core/money"
 
 import { FinancialObservationDetails } from "../../FinancialObservationDetails"
 import { FinancialObservationTime } from "../../FinancialObservationTime"
-import { formatFinancialDetailAmount } from "../../formatFinancialDetailAmount"
 
 type ConsumptionObservation = AccountUsageSummary & {
   income?: boolean
@@ -164,7 +163,7 @@ function ReferenceCashflowRow({
           {t(income ? "financial.reportedIncome" : "stats.todayConsumption")}
         </FinancialMetricLabel>
         <span className="text-sm font-semibold break-words text-foreground tabular-nums">
-          {formatFinancialDetailAmount(
+          {formatAssetAmount(
             {
               asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
               value: String(reference.amount.USD),
@@ -220,7 +219,7 @@ function ConsumptionObservationRow({
     ? formatCompactAssetAmount(knownAmount, i18n.language)
     : t("financial.unavailable")
   const exact = knownAmount
-    ? formatFinancialDetailAmount(knownAmount, i18n.language)
+    ? formatAssetAmount(knownAmount, i18n.language)
     : t("financial.unavailable")
   const coverage = usage.coverage ?? cost.coverage
   return (

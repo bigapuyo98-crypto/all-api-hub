@@ -29,12 +29,13 @@ import { formatBalanceAmount } from "~/utils/core/money"
 import { getTimeDisplay } from "~/utils/core/timeDisplay"
 
 import type { SummaryHistory } from "../../FinancialObservationTime"
-import { COMPACT_FINANCIAL_AMOUNT } from "../../formatFinancialDetailAmount"
 import {
   ALLOWANCE_EXPLANATIONS,
   getAllowanceStatus,
   getAllowanceStatusText,
 } from "./allowanceStatus"
+
+export const COMPACT_FINANCIAL_AMOUNT = { maximumIntegerDigits: 4 } as const
 
 /** Omit empty native tooltips and keep visible and accessible warnings in the same order. */
 function statusText(...parts: (string | false | undefined)[]) {

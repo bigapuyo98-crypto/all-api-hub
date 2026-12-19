@@ -279,8 +279,8 @@ test("compares native site amounts in matched account rows and balance details",
         }
       }
       if (sample.id === "new-api")
-        await expect(details).toContainText("3,671.208938")
-      if (sample.id === "sub2api") await expect(details).toContainText("3.9763")
+        await expect(details).toContainText("3,671.21")
+      if (sample.id === "sub2api") await expect(details).toContainText("3.98")
       if (sample.id === "xiaoen") {
         await expect(
           details.getByText("38,633 Credits", { exact: true }),

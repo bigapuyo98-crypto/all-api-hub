@@ -379,16 +379,16 @@ test("detects a redemption code on a real page, redeems it for the matched accou
   await contentHost.getByRole("button", { name: "Auto redeem" }).click()
 
   await expect(
-    contentHost.getByText("Redeemed successfully. Credited amount: USD 1"),
+    contentHost.getByText("Redeemed successfully. Credited amount: USD 1.00"),
   ).toBeVisible()
   expect(redeemedCodes).toEqual([REDEMPTION_CODE])
   await captureVisualViews({
     page,
     ready: contentHost.getByText(
-      "Redeemed successfully. Credited amount: USD 1",
+      "Redeemed successfully. Credited amount: USD 1.00",
     ),
     captureTarget: contentHost
-      .getByText("Redeemed successfully. Credited amount: USD 1")
+      .getByText("Redeemed successfully. Credited amount: USD 1.00")
       .locator(".."),
     id: "redemption-native-award",
     extensionDir,

@@ -122,7 +122,7 @@ test("keeps long usage filter names and counts inside narrow panels", async ({
   await chips.first().click()
   await expect(chips.first()).toHaveAttribute("aria-pressed", "true")
   await expect(page.getByText("USD 2.45", { exact: true })).toBeVisible()
-  await expect(page.getByText("CNY 50", { exact: true })).toHaveCount(0)
+  await expect(page.getByText("CNY 50.00", { exact: true })).toHaveCount(0)
 })
 
 for (const fixture of [
@@ -141,11 +141,11 @@ for (const fixture of [
     page: MENU_ITEM_IDS.USAGE_ANALYTICS,
     storage: USAGE_HISTORY_STORAGE_KEYS.STORE,
     heading: "Usage Analytics",
-    sample: "CNY 50",
+    sample: "CNY 50.00",
     action: "Dev: Preview mixed usage costs",
     empty: "No usage history data yet",
     standardAction: "Dev: Preview USD usage costs",
-    standardSample: "USD 42",
+    standardSample: "USD 42.00",
     writeAction: "Export",
   },
 ] as const) {
@@ -234,7 +234,7 @@ for (const fixture of [
       await expect(page.getByText("USD 2.45", { exact: true })).toBeVisible()
       await expect(page.getByText("1,260 Token", { exact: true })).toBeVisible()
       // Independent currencies need room beside each other on desktop.
-      const costs = ["CNY 50", "USD 2.45", "1,260 Token"].map((amount) =>
+      const costs = ["CNY 50.00", "USD 2.45", "1,260 Token"].map((amount) =>
         page.getByText(amount, { exact: true }),
       )
       const costRows = await Promise.all(
@@ -273,7 +273,7 @@ for (const fixture of [
         extensionDir,
       })
       await page.getByRole("button", { name: "Aster API", exact: true }).click()
-      await expect(page.getByText("CNY 42", { exact: true })).toBeVisible()
+      await expect(page.getByText("CNY 42.00", { exact: true })).toBeVisible()
       await expect(page.getByText("USD 2.45", { exact: true })).toHaveCount(0)
       await expect(charts.locator("canvas")).toHaveCount(1)
       await page.setViewportSize({ width: 390, height: 900 })

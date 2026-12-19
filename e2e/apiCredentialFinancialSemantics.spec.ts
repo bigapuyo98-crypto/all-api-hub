@@ -181,8 +181,8 @@ test("shows a reported Sub2API cost separately in the credential popup", async (
   await page.getByTestId(POPUP_TEST_IDS.apiCredentialProfilesTab).click()
   for (const { mode, amount } of [
     { mode: "CNY", amount: "¥18.00" },
-    { mode: "original", amount: "USD 2.5" },
-    { mode: "USD", amount: "USD 2.5" },
+    { mode: "original", amount: "USD 2.50" },
+    { mode: "USD", amount: "USD 2.50" },
   ] as const) {
     await seedUserPreferences(worker, {
       currencyDisplay: mode,
@@ -257,7 +257,7 @@ test("shows native custom spend and a rough runway after a credential refresh", 
   const cost = popupRow.getByTestId(
     API_CREDENTIAL_PROFILES_TEST_IDS.telemetryTodayUsage,
   )
-  await expect(cost).toHaveText("CNY 3")
+  await expect(cost).toHaveText("CNY 3.00")
   await expect(cost).toBeVisible()
   await captureVisualViews({
     page,

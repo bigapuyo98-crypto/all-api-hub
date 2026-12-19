@@ -357,7 +357,7 @@ describe("key budget presentation", () => {
       used: "0",
     })
     expect(formatBudgetConstraint(inherited, t, false)).toMatch(
-      /^inherited · used: USD\s0$/,
+      /^inherited · used: USD\s0\.00$/,
     )
   })
 })

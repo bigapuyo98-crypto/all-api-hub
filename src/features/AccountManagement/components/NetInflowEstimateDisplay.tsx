@@ -8,16 +8,13 @@ import {
   formatBalanceWindow,
   getBalanceRoleLabel,
 } from "~/utils/core/balancePresentation"
-import { formatBalanceAmount } from "~/utils/core/money"
+import { formatAssetAmount, formatBalanceAmount } from "~/utils/core/money"
 import {
   getNetInflowAssetLabel,
   getNetInflowReasonLabel,
 } from "~/utils/core/netInflowPresentation"
 
-import {
-  COMPACT_FINANCIAL_AMOUNT,
-  formatFinancialDetailAmount,
-} from "./formatFinancialDetailAmount"
+import { COMPACT_FINANCIAL_AMOUNT } from "./AccountList/rows/financialSummary"
 
 /** Each ledger keeps its native asset and evidence; one refresh updates the account. */
 export function NetInflowEstimateDisplay({
@@ -60,7 +57,7 @@ export function NetInflowEstimateDisplay({
       available,
       walletLabel: item.position.label || getBalanceRoleLabel(item.position, t),
       value: available
-        ? formatFinancialDetailAmount(available.amount, i18n.language)
+        ? formatAssetAmount(available.amount, i18n.language)
         : [
             getNetInflowAssetLabel(item.position.asset),
             t("financial.unavailable"),

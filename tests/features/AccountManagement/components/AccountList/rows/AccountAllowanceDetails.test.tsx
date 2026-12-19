@@ -313,7 +313,9 @@ describe("AccountAllowanceDetails", () => {
     expect(meter).toHaveAttribute("aria-valuenow", "60")
     expect(screen.getByText("Used 60%")).toBeVisible()
     expect(screen.getByText("USD 3.00")).toBeVisible()
-    expect(meter.getAttribute("aria-valuetext")).toMatch(/USD\s*12 \/ USD\s*20/)
+    expect(meter.getAttribute("aria-valuetext")).toMatch(
+      /USD\s*12\.00 \/ USD\s*20\.00/,
+    )
     expect(screen.getByText(/USD\s*3/)).toBeVisible()
   })
 
@@ -449,7 +451,9 @@ describe("AccountAllowanceDetails", () => {
     const meter = screen.getByRole("meter", { name: "Daily plan" })
     expect(meter).toHaveAttribute("aria-valuenow", "100")
     expect(screen.getByText("Used 150%")).toBeVisible()
-    expect(meter.getAttribute("aria-valuetext")).toMatch(/USD\s*30 \/ USD\s*20/)
+    expect(meter.getAttribute("aria-valuetext")).toMatch(
+      /USD\s*30\.00 \/ USD\s*20\.00/,
+    )
     expect(screen.getByText(/-USD\s*10/)).toBeVisible()
   })
   it.each([

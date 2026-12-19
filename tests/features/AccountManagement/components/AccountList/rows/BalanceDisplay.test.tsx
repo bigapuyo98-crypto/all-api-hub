@@ -993,12 +993,13 @@ describe("BalanceDisplay", () => {
         }),
       )
       expect(
-        within(group).getByText(
+        within(group).getAllByText(
           new RegExp(
-            `^${value.startsWith("-") ? "-" : ""}${nativeCurrency}\\s*6\\.000000000000000001$`,
+            `^${value.startsWith("-") ? "-" : ""}${nativeCurrency}\\s*6\\.00$`,
           ),
-        ),
-      ).toBeVisible()
+        ).length,
+      ).toBeGreaterThanOrEqual(2)
+      expect(group).not.toHaveTextContent("6.000000000000000001")
       expect(fact.amount).toMatchObject({ value })
       expect(projection.amount[originalCurrency]).toBe(0)
     },
@@ -1495,7 +1496,10 @@ describe("BalanceDisplay", () => {
         name: testI18n.t("account:financial.details"),
       }),
     )
-    expect(screen.getByRole("region")).toHaveTextContent("6.000000000000000001")
+    expect(screen.getByRole("region")).toHaveTextContent("6.00")
+    expect(screen.getByRole("region")).not.toHaveTextContent(
+      "6.000000000000000001",
+    )
   })
 
   it("opens canonical details only on click, and retains scope and expiry", async () => {

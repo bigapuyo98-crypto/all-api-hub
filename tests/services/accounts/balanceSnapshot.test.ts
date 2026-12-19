@@ -203,7 +203,7 @@ describe("financial snapshot contract", () => {
         { asset: position.asset as never, value: "10" },
         "en-US",
       ),
-    ).toBe("USD 10")
+    ).toBe("USD\u00a010.00")
   })
   it.each([
     [".5", "0.5"],

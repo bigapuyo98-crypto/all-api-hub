@@ -774,8 +774,8 @@ for (const { path, width } of [
     })
     if (baseline) return
     for (const { id, exact } of [
-      { id: "manual-reported", exact: /123,456\.789/ },
-      { id: "manual-only", exact: /12\.345678/ },
+      { id: "manual-reported", exact: /123,456\.79/ },
+      { id: "manual-only", exact: /12\.35/ },
     ]) {
       await page
         .getByTestId(getAccountManagementListItemTestId(id))

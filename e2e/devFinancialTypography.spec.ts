@@ -296,28 +296,28 @@ test("ordinary zero and small balances expose their complete known amounts", asy
       name: "零余额",
       value: "0",
       summary: "$0.00",
-      exact: "USD 0",
+      exact: "USD 0.00",
     },
     {
       id: "ordinary",
       name: "普通余额",
       value: "12.345678",
       summary: "$12.35",
-      exact: "12.345678",
+      exact: "12.35",
     },
     {
       id: "tiny",
       name: "小额非零",
       value: "0.000001",
       summary: "<$0.01",
-      exact: "0.000001",
+      exact: "<USD 0.01",
     },
     {
       id: "negative",
       name: "小额欠款",
       value: "-0.000001",
       summary: ">-$0.01",
-      exact: "-USD 0.000001",
+      exact: ">-USD 0.01",
     },
   ]
   const worker = await getServiceWorker(context)
@@ -396,7 +396,7 @@ test("ordinary zero and small balances expose their complete known amounts", asy
     )
     for (const sample of [
       ...samples,
-      { id: "allowance", summary: "$0.00", exact: "USD 0" },
+      { id: "allowance", summary: "$0.00", exact: "USD 0.00" },
     ]) {
       const row = page.getByTestId(
         getAccountManagementListItemTestId(`known-${sample.id}`),
@@ -455,7 +455,7 @@ test("bounds long native account amounts while retaining exact ordinary details"
       value: "1234567.891",
       asset: { kind: "currency", code: "USD" },
       summary: "$1.23M",
-      exact: "1,234,567.891",
+      exact: "1,234,567.89",
     },
     {
       id: "quota",
@@ -513,7 +513,7 @@ test("bounds long native account amounts while retaining exact ordinary details"
       value: "-0.000001",
       asset: { kind: "currency", code: "USD" },
       summary: ">-$0.01",
-      exact: "0.000001",
+      exact: ">-USD 0.01",
     },
   ]
   const worker = await getServiceWorker(context)
@@ -634,7 +634,7 @@ test("bounds long native account amounts while retaining exact ordinary details"
     expect(item.lines, item.id).toBe(1)
   }
   for (const [id, summary, full] of [
-    ["currency", "$1.23M", "1,234,567.891"],
+    ["currency", "$1.23M", "1,234,567.89"],
     ["tokens", "5.3T Token", "5,299,832,500,000 Token"],
     ["scaled", "2.5 M Token", "2,500,000 Token"],
     ["crypto", "1.23M XNO", "1,234,567.891 XNO"],

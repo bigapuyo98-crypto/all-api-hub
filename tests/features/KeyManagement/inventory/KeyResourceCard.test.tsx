@@ -211,8 +211,10 @@ describe("KeyResourceCard", () => {
     const details = screen.getByRole("region", {
       name: "View details for Example key",
     })
-    expect(details).toHaveTextContent("USD 2.469134")
-    expect(details).toHaveTextContent("USD 0.000642")
+    expect(details).toHaveTextContent("USD 2.47")
+    expect(details).toHaveTextContent("<USD 0.01")
+    expect(details).not.toHaveTextContent("2.469134")
+    expect(details).not.toHaveTextContent("0.000642")
     expect(details).toHaveTextContent("N/A")
   })
   beforeAll(() => {

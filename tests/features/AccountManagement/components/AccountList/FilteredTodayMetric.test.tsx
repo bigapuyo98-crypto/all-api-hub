@@ -34,8 +34,8 @@ afterEach(() => {
 })
 
 it.each([
-  [CURRENCIES.USD, /USD\s2\.00/],
-  [CURRENCIES.CNY, /CNY\s21\.00/],
+  [CURRENCIES.USD, /^USD\s2\.00$/],
+  [CURRENCIES.CNY, /^CNY\s21\.00$/],
 ] as const)(
   "shows one complete %s filtered total across native currencies",
   async (mode, expected) => {
@@ -72,8 +72,8 @@ it.each([
     expect(total.groups).toHaveLength(2)
     display.mode = CURRENCY_DISPLAY_MODES.Original
     rerender(<FilteredTodayMetric {...props} />)
-    expect(screen.getByText(/USD\s1\.00/)).toBeVisible()
-    expect(screen.getByText(/CNY\s14\.00/)).toBeVisible()
+    expect(screen.getByText(/^USD\s1\.00$/)).toBeVisible()
+    expect(screen.getByText(/^CNY\s14\.00$/)).toBeVisible()
   },
 )
 

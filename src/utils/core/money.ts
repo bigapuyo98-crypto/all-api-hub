@@ -45,13 +45,13 @@ export function getAssetDisplayValue(amount: Amount): string {
     : amount.value
 }
 
-/** Formats the native asset at the display boundary without changing its value. */
+/** 货币金额统一按两位小数展示，非货币资产保持原精度，不改动底层存储值。 */
 export function formatAssetAmount(amount: Amount, locale?: string): string {
   if (amount.asset.kind === ASSET_KINDS.Quota)
     return formatQuotaAmount(amount.value, amount.asset, locale)
   if (amount.asset.kind === ASSET_KINDS.Crypto)
     return `${formatExactDecimal(amount.value, locale)} ${amount.asset.id}`
-  return formatExactDecimal(amount.value, locale, {
+  return formatCompactDecimal(amount.value, locale, {
     style: "currency",
     currency: amount.asset.code,
     currencyDisplay: "code",
@@ -140,20 +140,15 @@ export function convertCurrencyAmount(
   }
 }
 
-/** Preserve native display precision; round only new estimates from a monetary conversion. */
+/** 展示换算后的货币或原资产金额；货币均通过 formatAssetAmount 统一保留两位小数。 */
 export function formatCurrencyDisplayAmount(
   amount: Amount,
   locale?: string,
   currencyType?: CurrencyType,
   exchangeRate?: number,
 ): string {
-  const converted = convertCurrencyAmount(amount, currencyType, exchangeRate)
-  const changedCurrency =
-    amount.asset.kind === ASSET_KINDS.Currency &&
-    converted.asset.kind === ASSET_KINDS.Currency &&
-    amount.asset.code !== converted.asset.code
-  return (changedCurrency ? formatCompactAssetAmount : formatAssetAmount)(
-    converted,
+  return formatAssetAmount(
+    convertCurrencyAmount(amount, currencyType, exchangeRate),
     locale,
   )
 }

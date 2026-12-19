@@ -59,8 +59,8 @@ it("keeps saved reference amounts and their account and clock visible in total d
     .setup()
     .click(screen.getByRole("button", { name: "Totals details" }))
   const panel = within(screen.getByRole("dialog"))
-  expect(panel.getByText(/^USD\s2$/)).toBeVisible()
-  expect(panel.getByText(/^USD\s5$/)).toBeVisible()
+  expect(panel.getByText(/^USD\s2\.00$/)).toBeVisible()
+  expect(panel.getByText(/^USD\s5\.00$/)).toBeVisible()
   expect(panel.getAllByText("Saved site").length).toBeGreaterThan(0)
   expect(
     panel.getAllByText(/account:financial.lastKnown/).length,

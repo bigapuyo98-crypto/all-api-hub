@@ -959,9 +959,6 @@ describe("AccountBalanceSummary", () => {
           ),
         ).toBeVisible()
       expect(
-        screen.queryByText(/CNY\s*1\.000000000000000017/),
-      ).not.toBeInTheDocument()
-      expect(
         screen.queryByText(timeZone, { exact: false }),
       ).not.toBeInTheDocument()
       await user.click(
@@ -969,7 +966,12 @@ describe("AccountBalanceSummary", () => {
           name: testI18n.t("account:financial.summary"),
         }),
       )
-      expect(screen.getByText(/CNY\s*1\.000000000000000017/)).toBeVisible()
+      expect(
+        within(screen.getByRole("dialog")).getByText(/CNY\s*1\.00$/),
+      ).toBeVisible()
+      expect(
+        screen.queryByText(/CNY\s*1\.000000000000000017/),
+      ).not.toBeInTheDocument()
       const interval = screen.getByRole("button", {
         name: /account:financial\.window/,
       })

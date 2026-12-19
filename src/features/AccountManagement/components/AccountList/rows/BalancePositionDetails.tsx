@@ -21,11 +21,10 @@ import {
   getBalanceRoleLabel,
 } from "~/utils/core/balancePresentation"
 import { useDevUnlocked } from "~/utils/core/devMode"
-import { convertCurrencyAmount } from "~/utils/core/money"
+import { convertCurrencyAmount, formatAssetAmount } from "~/utils/core/money"
 
 import { FinancialObservationDetails } from "../../FinancialObservationDetails"
 import { FinancialObservationTime } from "../../FinancialObservationTime"
-import { formatFinancialDetailAmount } from "../../formatFinancialDetailAmount"
 
 /** Emphasize balances over their components; keep classification in diagnostics. */
 export function BalancePositionDetails({
@@ -68,7 +67,7 @@ export function BalancePositionDetails({
   ].filter(Boolean)
   const amount =
     observation && p.asset.kind !== ASSET_KINDS.Unknown
-      ? formatFinancialDetailAmount(
+      ? formatAssetAmount(
           { value: observation.value, asset: p.asset },
           i18n.language,
         )
@@ -78,7 +77,7 @@ export function BalancePositionDetails({
     p.asset.kind === ASSET_KINDS.Quota &&
     p.asset.displayScale &&
     p.asset.displayScale !== 1
-      ? formatFinancialDetailAmount(
+      ? formatAssetAmount(
           {
             value: observation.value,
             asset: { ...p.asset, displayScale: 1, displayLabel: p.asset.label },
@@ -100,7 +99,7 @@ export function BalancePositionDetails({
   const converted =
     conversion?.asset.kind === ASSET_KINDS.Currency &&
     conversion.asset.code === currencyType
-      ? formatFinancialDetailAmount(conversion, i18n.language)
+      ? formatAssetAmount(conversion, i18n.language)
       : undefined
   const showTime = observation && observation.observedAt !== ledgerTime
   return (

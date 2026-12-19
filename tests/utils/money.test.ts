@@ -109,7 +109,7 @@ describe("money utils", () => {
         maximumIntegerDigits: 4,
       }),
     ).toBe("$1.23M")
-    expect(formatAssetAmount(amount, "en-US")).toContain("1,234,567.891")
+    expect(formatAssetAmount(amount, "en-US")).toBe("USD\u00a01,234,567.89")
     expect(amount.value).toBe("1234567.891")
   })
   it("bounds native quota and crypto summaries without repeating the Token scale", () => {
@@ -259,7 +259,19 @@ describe("money utils", () => {
       ),
     ).toBe("$9,007,199,254,740,993.01")
     expect(amount.value).toBe("3671.208938")
-    expect(formatAssetAmount(amount, "en-US")).toContain("3,671.208938")
+    expect(formatAssetAmount(amount, "en-US")).toBe("USD\u00a03,671.21")
+    expect(
+      formatAssetAmount({ value: "353.20377", asset: amount.asset }, "zh-CN"),
+    ).toBe("USD\u00a0353.20")
+    expect(
+      formatAssetAmount({ value: "353.205", asset: amount.asset }, "zh-CN"),
+    ).toBe("USD\u00a0353.21")
+    expect(
+      formatAssetAmount({ value: "20", asset: amount.asset }, "en-US"),
+    ).toBe("USD\u00a020.00")
+    expect(
+      formatAssetAmount({ value: "0", asset: amount.asset }, "en-US"),
+    ).toBe("USD\u00a00.00")
   })
   it("switches a standard USD balance to CNY without converting native Tokens", () => {
     expect(
@@ -335,7 +347,7 @@ describe("money utils", () => {
       ),
     ).toBe("$0.00")
   })
-  it("preserves exact native decimals, large integers, and negative fractional currency values", () => {
+  it("rounds currency displays to two decimal places while preserving exact crypto and quota precision", () => {
     expect(
       formatAssetAmount(
         {
@@ -344,7 +356,16 @@ describe("money utils", () => {
         },
         "en-US",
       ),
-    ).toContain("6.000000000000000001")
+    ).toBe("USD\u00a06.00")
+    expect(
+      formatAssetAmount(
+        {
+          value: "0.000001",
+          asset: { kind: "currency", code: "USD" },
+        },
+        "en-US",
+      ),
+    ).toBe("<USD\u00a00.01")
     expect(
       formatAssetAmount(
         {
@@ -353,7 +374,7 @@ describe("money utils", () => {
         },
         "de-DE",
       ),
-    ).toContain("-0,000000000000000001")
+    ).toBe(">-0,01\u00a0EUR")
     expect(
       formatAssetAmount(
         { value: "9007199254740993.001", asset: { kind: "crypto", id: "XNO" } },
@@ -475,7 +496,7 @@ describe("native financial display", () => {
     const huge = { value: "12345678901234567890123456.789", asset }
     expect(formatCompactAssetAmount(huge, "en-US", options)).toMatch(/1\.23E25/)
     expect(formatAssetAmount(huge, "en-US")).toMatch(
-      /12,345,678,901,234,567,890,123,456\.789/,
+      /12,345,678,901,234,567,890,123,456\.79/,
     )
   })
 

@@ -177,8 +177,8 @@ it("keeps the recorded CNY denomination on a legacy original-mode net", () => {
 })
 
 it.each([
-  [CURRENCIES.USD, /^USD\s2$/, /^USD\s4$/],
-  [CURRENCIES.CNY, /^CNY\s21$/, /^CNY\s42$/],
+  [CURRENCIES.USD, /^USD\s2\.00$/, /^USD\s4\.00$/],
+  [CURRENCIES.CNY, /^CNY\s21\.00$/, /^CNY\s42\.00$/],
 ] as const)(
   "renders one complete %s cashflow total on the public canvas",
   (currency, cost, received) => {
@@ -794,11 +794,12 @@ describe("shareSnapshotOverlay", () => {
       const consumptionTile = fillTextCalls.filter(
         (call) => call.x === consumption.x && call.y > consumption.y,
       )
+      expect(incomeTile.some((call) => /CNY\s*7\.00$/.test(call.text))).toBe(
+        true,
+      )
       expect(
-        incomeTile.some((call) =>
-          /CNY\s*7\.000000000000000017/.test(call.text),
-        ),
-      ).toBe(true)
+        incomeTile.some((call) => call.text.includes("7.000000000000000017")),
+      ).toBe(false)
       expect(consumptionTile.some((call) => /17.*tokens/.test(call.text))).toBe(
         true,
       )

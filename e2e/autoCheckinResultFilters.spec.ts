@@ -301,7 +301,7 @@ test("preserves original award assets and fulfillment alongside partial check-in
   )
   await expect(row("Legacy reward")).toContainText("¥7.00")
   for (const { mode, monetary, legacy } of [
-    { mode: "original", monetary: "+USD 2", legacy: "+500,000 quota" },
+    { mode: "original", monetary: "+USD 2.00", legacy: "+500,000 quota" },
     { mode: "USD", monetary: "+$2.00", legacy: "+$1.00" },
     { mode: "CNY", monetary: "+¥14.00", legacy: "+¥7.00" },
   ] as const) {
@@ -318,8 +318,12 @@ test("preserves original award assets and fulfillment alongside partial check-in
     await waitForExtensionRoot(page)
     const campaigns = row("Partial campaigns")
     if (mode === "original") {
-      await expect(campaigns.getByText("+USD 2", { exact: true })).toBeVisible()
-      await expect(campaigns.getByText("+CNY 0", { exact: true })).toBeVisible()
+      await expect(
+        campaigns.getByText("+USD 2.00", { exact: true }),
+      ).toBeVisible()
+      await expect(
+        campaigns.getByText("+CNY 0.00", { exact: true }),
+      ).toBeVisible()
     } else {
       await expect(campaigns).toContainText(monetary)
     }

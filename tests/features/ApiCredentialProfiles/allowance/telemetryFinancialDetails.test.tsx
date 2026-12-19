@@ -212,9 +212,7 @@ describe("credential financial details", () => {
         />
       </I18nextProvider>,
     )
-    expect(
-      await screen.findByText(/9,007,199,254,740,993\.00000001/),
-    ).toBeVisible()
+    expect(await screen.findByText(/9,007,199,254,740,993\.00$/)).toBeVisible()
   })
   it("shows omitted quota limits separately with their original observation time", async () => {
     const i18n = await createResourceTestI18n({
@@ -469,7 +467,7 @@ describe("credential financial details", () => {
         missingTelemetryValue="Not reported"
       />,
     )
-    expect(await screen.findByText(/USD\s+42$/)).toBeVisible()
+    expect(await screen.findByText(/USD\s+42\.00$/)).toBeVisible()
   })
   it("shows the native available total and the gift and purchased components", async () => {
     const facts = normalizeTelemetryPatchToFacts(

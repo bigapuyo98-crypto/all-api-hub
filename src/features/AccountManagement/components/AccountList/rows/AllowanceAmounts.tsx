@@ -13,8 +13,8 @@ import {
   formatBudgetAmount,
   getBudgetMetricLabel,
 } from "~/utils/core/budgetPresentation"
+import { formatAssetAmount } from "~/utils/core/money"
 
-import { formatFinancialDetailAmount } from "../../formatFinancialDetailAmount"
 import {
   matchesAllowanceObservation,
   sharesRemainingObservation,
@@ -89,8 +89,7 @@ export function AllowanceAmounts({
       typeof BUDGET_AMOUNT_FIELDS.Remaining | (typeof secondaryMetrics)[number],
   ) =>
     formatBudgetAmount(budget, metric, t, false, {
-      formatAmount: (amount) =>
-        formatFinancialDetailAmount(amount, i18n.language),
+      formatAmount: (amount) => formatAssetAmount(amount, i18n.language),
       showStatus:
         metric === BUDGET_AMOUNT_FIELDS.Remaining ||
         !sharesRemainingObservation(budget, budget[metric]),

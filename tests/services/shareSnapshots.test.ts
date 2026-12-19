@@ -503,7 +503,7 @@ describe("public native financial sharing boundaries", () => {
     )
     expect(lines).toHaveLength(1)
     expect(lines[0]).toMatch(
-      /^account:financial.reportedIncome: account:financial.legacy · CNY\s14$/,
+      /^account:financial.reportedIncome: account:financial.legacy · CNY\s14\.00$/,
     )
   })
 })
@@ -717,7 +717,7 @@ describe("shareSnapshots", () => {
     spending.nativeCoverage.status = "partial"
     expect(getShareNetAmount(income, spending)).toBeUndefined()
     expect(shareConsumptionLines(spending, "en").join(" ")).toMatch(
-      /USD\s3(?:\s|$)/,
+      /USD\s3\.00(?:\s|$)/,
     )
     spending.nativeCoverage.status = "complete"
     expect(getShareNetAmount(income, spending)).toMatchObject({ value: "7" })
@@ -1478,8 +1478,8 @@ describe("shareSnapshots", () => {
       expect(payload).not.toHaveProperty("todayNet")
       expect(JSON.stringify(payload)).not.toContain("private-account")
       const caption = generateShareSnapshotCaption(payload)
-      expect(caption).toContain("1.000000000000000017")
-      expect(caption).toContain("CNY")
+      expect(caption).toMatch(/CNY\s*1\.00/)
+      expect(caption).not.toContain("1.000000000000000017")
       expect(caption).toContain("UTC")
       expect(caption).not.toContain("999")
     },

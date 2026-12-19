@@ -43,8 +43,8 @@ const aggregate = (
 
 describe("overview usage snapshot", () => {
   it.each([
-    ["1.23456789", /CNY\s*1.23456789/],
-    ["0", /CNY\s*0$/],
+    ["1.23456789", /CNY\s*1\.23$/],
+    ["0", /CNY\s*0\.00$/],
   ] as const)(
     "preserves native currency amount %s and interval instead of displaying raw quota",
     (value, expected) => {
