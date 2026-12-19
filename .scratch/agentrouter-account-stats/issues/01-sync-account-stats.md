@@ -58,3 +58,33 @@ AgentRouter 主站和已支持镜像完成登录签到后，为同一账号显�
 - 主会话隔离运行 mutator --verbose --mutate-all --no-coverage --max-workers 1 复验 agentRouterSnapshot.ts，退出 0，两文件基线 135 通过。10 个有效变异全部检出，原第 34 行变异触发 4 项失败。第 32 行两处生成语法无效，另加括号分别检出。核对主仓库 .scratch/local-retained/agentrouter-account-stats/implementation 下 mutator-r2-candidate*.log 和 guard-r2-final-*.log。
 - 主会话使用 Chromium 开发扩展和模拟接口复查密码、GitHub、Linux DO、空列表、模型失败及钱包迁移。密码首次等待提示超时，复测签到记录和提示通过。核对 artifacts/ui/readback-checked-final2-*.json 和 readback-migration-final2-verified.json，均为单钱包、完整覆盖。Kettu 浏览器展开本地详情核对五项并点击 demo-coder。复制精确值和拒绝访问由 BalanceDisplay 测试断言。未使用线上账号或其他浏览器。
 - 主会话已通过 GitHub API 复核可见 20 条工作流，4 条计划任务为 disabled_fork，取代上一轮零工作流结论。候选提交的远端非发布 CI 由主会话继续核验。本步无远端运行号或产物，不推送、不发 PR、不发布。
+
+### 2026-12-18 合并 dev、远端非发布 CI 验收与交付留痕
+
+- 工作流「Grill 审议到验收（自动版）」通过后，已清理临时工作树与任务分支，将 `25b79c8e3` 与 `962e93083` 并入 `dev` 并推送至 `origin/dev`（`git branch -a` 仅保留 `dev` 与 `main`，`main` 保持 `a1886e61f`，未触发发布）。
+- 首轮远端非发布 CI（`bigapuyo98-crypto/all-api-hub`，`ref: dev`，提交 `962e93083c3d5c68b460df394cf7a40553f79a53`）：
+  - `Quality`（run `50274602316`）：`completed / success`。
+  - `Permission warnings`（run `50274614064`）：`completed / success`。
+  - `Test`（run `50274609083`）：6/6 `unit-tests` 分片、`Check shard report completeness`、`Merge test and coverage reports`、`Upload test report`（产物 `test-report`）与 `Upload coverage reports`（产物 `coverage-report`）全部 `success`；仅 `Upload coverage to Codecov` 因公开 fork 未配置 `CODECOV_TOKEN`（`Token required - not valid tokenless upload`）导致 `unit-tests-merge` 终态 `failure`。
+  - `E2E`（run `50274595400`）：`E2E build / build`、`Firefox extension smoke` 与 11/12 E2E 任务 `success`；仅 `E2E (default-shard-8)` 中 `e2e/passwordLoginUi.spec.ts:437`（`uncaptured-native-login`）失败（期望 `signedInSessionReads === 1`，实得 `3`）。
+- E2E 断言同步（提交 `5ac20fb76375ba63d58cf29d1325091fbaf9e5e1`，`test: 更新 AgentRouter 签到资料同步后的 passwordLoginUi E2E 断言`）：对照 `src/services/apiService/newApiFamily/oauth/agentRouterContent.ts:136-171` 与 `src/services/checkin/autoCheckin/providers/agentrouter.ts:126-159` 核实，无捕获原生登录后的 3 次 Cookie/会话 `/api/user/self` 读取分别为 1 次登录收尾校验 + 2 次签到资料同步（读取 `self` 与读取 `models` 后身份复核）。仅更新 `e2e/passwordLoginUi.spec.ts` 注释与断言（`src/`、`tests/` 相对 `962e93083` 零改动），通过 `eslint`、`prettier --check`、`pnpm compile`、`git diff --check` 与 `commitlint`（`a1886e61f..5ac20fb76` 3 个提交 0 警告 0 错误）后推送至 `origin/dev`。
+- 二轮远端非发布 CI（`bigapuyo98-crypto/all-api-hub`，`ref: dev`，提交 `5ac20fb76375ba63d58cf29d1325091fbaf9e5e1`）：
+  - `Quality`（run `50277355668`）：`completed / success`（`type check`、`lint`、`knip`、`i18n extract`、`i18n status` 全部通过）。
+  - `Permission warnings`（run `50277361705`）：`completed / success`（`build / build` 与 `Native permission warnings` 通过；产物 `permission-warning-evidence`、`e2e-extension-default`）。
+  - `E2E`（run `50277349409`）：`completed / success`（`E2E build / build`、`Firefox extension smoke` 28 passed、`default-shard-1..10`、`dnr-required`、`bookmarks-required`、`Publish E2E spec durations` 全部通过；目标用例 `e2e/passwordLoginUi.spec.ts` 在 `default-shard-5` 115 passed、`e2e/agentRouterLoginCheckIn.spec.ts` 在 `default-shard-9` 144 passed；产物含 `e2e-extension-default`、`e2e-extension-dnr-required`、`e2e-extension-bookmarks-required`、`firefox-extension-smoke-1` 等）。
+  - `Test`（`test.yml`）：`5ac20fb76` 仅改 `e2e/passwordLoginUi.spec.ts`（不在 `test.yml` 路径范围内，`src/` 与 `tests/` 与 `962e93083` 一致），复用 `50274609083` 全部 6 个单测分片通过结果与本地全量 2342 文件 / 39995 通过证据。
+- 留存与清理处置（按 `docs/agents/issue-tracker.md#retention-and-cleanup`）：Git 保留入口为本票 `.scratch/agentrouter-account-stats/issues/01-sync-account-stats.md`；本地对比图、截图与质量/变异日志保留在已忽略目录 `.scratch/local-retained/agentrouter-account-stats/{ui,comparison,implementation}`（`.git/info/exclude` 已忽略）供审阅，暂不删除。仍未在真实线上 AgentRouter 账号与 Safari 实测（Firefox 已通过远端 `Firefox extension smoke` 28 例扩展冒烟，未覆盖 AgentRouter 专属弹窗交互）。
+
+### 2026-12-19 真实线上账号首轮自然签到实测验收
+
+- 已按用户指示清理本地截图与日志目录 `.scratch/local-retained/agentrouter-account-stats`；基于 `dev`（`5ac20fb76`）执行 `wxt build` 生成生产包 `.output/chrome-mv3`，由用户在 `xfehome` Chrome（`Default`）加载未打包扩展 `dlclmcehobjflidagleonlekiolbdohc`（与 `.output/chrome-mv3` 经 `diff -qr` 校验字节一致）并停用商店版 `lapnciffpekdengooeolaienkeoilfeo`（v4.14.0）。
+- `2026-12-18` 线上协议基线核验（`agentrouter.org` 真实账号，用户 ID `73492`）：确认 `/api/user/self` 与 `/api/user/models` 不带 `New-Api-User` 返回 401，携带 `New-Api-User` 返回 200 且字段与 `agentRouterSnapshot.ts` 解析口径一致（签到前余额 `quota: 511781659` = `$1,023.56`，历史消耗 `used_quota: 2878053341` = `$5,756.11`，请求次数 `24544`，分组 `default`，模型 `["deepseek-v4.1-flash"]`）。
+- `2026-12-19 08:57:24 +08:00` 首轮自然自动签到实测（`linuxdo` 登录方式，只读解析扩展 LevelDB WAL `000015.log` 最新 `site_accounts` 与 `autoCheckin_status` 记录）：
+  - 签到结果：`status: "success"`，`methodId: "agentrouter:login-checkin"`，`today: "checked"`，`observedAt: 2026-12-19 08:57:24.025 +08:00`，`accountStateDurability: "persisted"`。
+  - 五项同步落盘（`syncedProfile.observedAt: 2026-12-19 08:57:24.206 +08:00`，签到确认后 181ms 完成）：
+    1. 当前余额：单钱包 `positions.length = 1`、`coverage: "complete"`、`status: "known"`、`amountInputs.quota = "524281659"` → `$1,048.563318`（较昨日 `$1,023.563318` 精确增加 `$25.00` 今日签到奖励，无重复钱包）；
+    2. 历史累计消耗：`lifetimeUsedUsd.value = "5756.106682"`（`$5,756.11`）；
+    3. 累计请求次数：`lifetimeRequestCount.value = 24544`；
+    4. 用户分组：`userGroup.value = "default"`；
+    5. 可用模型：`availableModels.value = ["deepseek-v4.1-flash"]`。
+  - 既有今日统计与常规刷新状态未受破坏（`last_sync_time`、`reportedIncome`、`settledConsumption` 均保持原值，`balanceRefreshGeneration` 正常递增至 `4`）。本轮自动签到中唯一失败项为无关站点 `CCLL.xyz`（`new-api:daily-checkin`，`network_error`）。
