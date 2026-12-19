@@ -5,7 +5,6 @@ import {
   CHECK_IN_METHOD_TODAY_STATUSES,
   CHECK_IN_METHOD_UNKNOWN_REASON_CODES,
 } from "~/constants/checkIn"
-import { ASSET_KINDS } from "~/services/amounts/financialConstants"
 import {
   fetchGogogoCheckInStatus,
   performGogogoCheckIn,
@@ -14,7 +13,6 @@ import {
   GOGOGO_CHECK_IN_ENDPOINT,
   GOGOGO_REWARD_FIELD,
 } from "~/services/apiService/sub2api/checkin/gogogoCheckInProtocol"
-import { accountAward } from "~/services/checkin/autoCheckin/awards"
 import {
   CHECK_IN_CONFIRMATION_KINDS,
   withCheckInConfirmation,
@@ -34,6 +32,7 @@ import {
   failedSub2ApiCheckIn,
   getSub2ApiCheckInReadiness,
   mapSub2ApiCheckInMutationError,
+  readUsdAwards,
   toSub2ApiCheckInStatus,
 } from "./sub2apiShared"
 
@@ -122,16 +121,10 @@ export const gogogoProvider = withSub2ApiCheckInExecution({
         {
           status: CHECKIN_RESULT_STATUS.SUCCESS,
           messageKey: messages.checkinSuccessful,
-          awards: [
-            accountAward(site, {
-              id: GOGOGO_REWARD_FIELD,
-              operation: GOGOGO_CHECK_IN_ENDPOINT,
-              field: GOGOGO_REWARD_FIELD,
-              value: result.rewardAmount,
-              // The native unit and its conversion have not been verified.
-              asset: { kind: ASSET_KINDS.Unknown },
-            }),
-          ],
+          awards: readUsdAwards(site, result.rewardAmount, {
+            operation: GOGOGO_CHECK_IN_ENDPOINT,
+            field: GOGOGO_REWARD_FIELD,
+          }),
         },
         observation,
       )

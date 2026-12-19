@@ -69,14 +69,14 @@ describe("registered check-in feedback status routes", () => {
       ),
     ).toContainEqual({ path: "/api/v1/checkin?timezone=Asia%2FSingapore" })
   })
-  it("uses Gogogo's status route without a timezone query", () => {
-    expect(
-      getCheckInFeedbackStatusRoutes(
-        SITE_TYPES.SUB2API,
-        "https://gogogo.aiqingxiang.xyz",
-      ),
-    ).toContainEqual({ path: "/api/v1/check-in/status" })
-  })
+  it.each(["https://gogo.aiqingxiang.xyz", "https://gogogo.aiqingxiang.xyz"])(
+    "uses Gogogo's status route without a timezone query on %s",
+    (origin) => {
+      expect(
+        getCheckInFeedbackStatusRoutes(SITE_TYPES.SUB2API, origin),
+      ).toContainEqual({ path: "/api/v1/check-in/status" })
+    },
+  )
   it("uses DaiGua's distinct read-only status route", () => {
     vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
       timeZone: "Asia/Singapore",

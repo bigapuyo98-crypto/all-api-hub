@@ -157,6 +157,16 @@ describe("siteRouteResolver", () => {
     },
   )
 
+  it.each(["https://gogo.aiqingxiang.xyz", "https://gogogo.aiqingxiang.xyz"])(
+    "keeps the Qingxiang check-in page on the saved origin %s",
+    async (baseUrl) => {
+      const target = { baseUrl, siteType: SITE_TYPES.SUB2API }
+      await expect(
+        resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+      ).resolves.toBe(baseUrl + "/check-in")
+    },
+  )
+
   it("opens Huihui's native affiliate check-in page without changing other Sub2API routes", async () => {
     const target = {
       baseUrl: "https://api.huihuiyun.top/",

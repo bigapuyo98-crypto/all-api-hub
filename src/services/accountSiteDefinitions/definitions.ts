@@ -1101,6 +1101,8 @@ const ACCOUNT_SITE_DEFINITIONS = [
     siteType: SITE_TYPES.SUB2API,
     checkInPathsByOrigin: {
       [HUBWAY_ORIGIN]: "/daily-benefits",
+      "https://gogogo.aiqingxiang.xyz": "/check-in",
+      "https://gogo.aiqingxiang.xyz": "/check-in",
       "https://api.huihuiyun.top": "/affiliate",
       [LOXO_ORIGIN]: "/check-in",
       [VC_ORIGIN]: VC_CHECK_IN_PAGE_PATH,

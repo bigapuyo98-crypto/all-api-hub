@@ -574,7 +574,10 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     newAccountCompatibility: false,
   },
   [AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn]: {
-    discoveryOrigins: ["https://gogogo.aiqingxiang.xyz"],
+    discoveryOrigins: [
+      "https://gogogo.aiqingxiang.xyz",
+      "https://gogo.aiqingxiang.xyz",
+    ],
     // Linxi serves a different response at the same path.
     unknownDiscoveryPriority: CHECK_IN_DISCOVERY_PRIORITIES.Generic,
     presentation: { sourceNameKey: "methods.sources.gogogo" },

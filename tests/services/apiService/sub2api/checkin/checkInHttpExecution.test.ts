@@ -989,37 +989,48 @@ describe("Gogogo daily check-in over HTTP", () => {
     },
   )
 
-  it("submits one bodyless claim and retains only the reported grant without inventing a currency", async () => {
-    const { result, trace } = await executeHttpScenario(
-      gogogoProtocol,
-      SCENARIOS.Healthy,
-    )
-    expect(trace).toEqual([
-      "GET /api/v1/check-in/status",
-      "GET /api/v1/check-in/status",
-      "POST /api/v1/check-in",
-      "GET /api/v1/check-in/status",
-    ])
-    expect(result).toMatchObject({
-      kind: "executed",
-      result: {
-        status: "success",
-        awards: [
-          {
-            id: "reward_amount",
-            asset: { kind: "unknown" },
-            amount: {
-              value: "12",
-              source: {
-                operation: "/api/v1/check-in",
-                inputs: ["reward_amount"],
+  it.each([12, 10.25])(
+    "credits only the reported USD wallet grant of %s for one bodyless claim",
+    async (reward) => {
+      const { result, trace } = await executeHttpScenario(
+        {
+          ...gogogoProtocol,
+          receipt: () => ({
+            ...gogogoProtocol.receipt(),
+            reward_amount: reward,
+          }),
+        },
+        SCENARIOS.Healthy,
+      )
+      expect(trace).toEqual([
+        "GET /api/v1/check-in/status",
+        "GET /api/v1/check-in/status",
+        "POST /api/v1/check-in",
+        "GET /api/v1/check-in/status",
+      ])
+      expect(result).toMatchObject({
+        kind: "executed",
+        result: {
+          status: "success",
+          awards: [
+            {
+              id: "reward_amount",
+              asset: { kind: "currency", code: "USD" },
+              target: "wallet",
+              fulfillment: "credited",
+              amount: {
+                value: String(reward),
+                source: {
+                  operation: "/api/v1/check-in",
+                  inputs: ["reward_amount"],
+                },
               },
             },
-          },
-        ],
-      },
-    })
-  })
+          ],
+        },
+      })
+    },
+  )
 
   it.each([
     [false, "success"],

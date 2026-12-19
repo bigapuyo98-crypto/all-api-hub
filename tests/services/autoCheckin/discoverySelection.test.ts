@@ -440,6 +440,8 @@ it("uses registered deployment hints without restricting mirror candidates", asy
 })
 
 const knownSub2ApiSourceAddresses = [
+  ["gogogo:daily-checkin", "https://gogogo.aiqingxiang.xyz"],
+  ["gogogo:daily-checkin", "https://gogo.aiqingxiang.xyz"],
   ["sub2api-pro:daily-checkin", "https://demo.sub2api.org"],
   ["genius-programmer:daily-checkin", "https://codexcli.club"],
   ["genius-programmer:daily-checkin", "https://api.codexcli.club"],

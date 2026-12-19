@@ -489,6 +489,20 @@ describe("autoCheckinMethodRegistry", () => {
     }
   })
 
+  it("uses both Qingxiang origins as discovery hints without restricting other deployments", () => {
+    const method = AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn
+    expect(registrationFor(method).discoveryOrigins).toEqual([
+      "https://gogogo.aiqingxiang.xyz",
+      "https://gogo.aiqingxiang.xyz",
+    ])
+    expect(
+      getAutoCheckinCandidateMethodIds(
+        SITE_TYPES.SUB2API,
+        "https://other.example",
+      ),
+    ).toContain(method)
+  })
+
   it("offers the Linxi method for discovery on any Sub2API origin", () => {
     for (const siteUrl of [
       "https://sub.100xlabs.space",
