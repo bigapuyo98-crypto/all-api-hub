@@ -122,3 +122,13 @@ Kettu 源码预览使用模拟账号，1280px 显示“今日签到 +$10.50 +1�
   - 1280px 与 390px 均无横向溢出（`scrollWidth === clientWidth`），无嵌套按钮（`nestedButtons === 0`）。
   - 临时预览目录、终端与浏览器标签已清理关闭。
 - **远端构建与扩展产物验收**：遵循全局规则「构建走远端既定 CI」，提交推送至 `origin/dev` 后触发 GitHub Actions 非发布工作流（`Quality`、`E2E`、`Permission warnings`）完成真实扩展构建与 Playwright Chromium/Firefox 端到端核验。
+
+### 2026-12-20 本地生产构建与 Playwright Chromium 实测验收
+
+- 用户明确指示本项目后续无需走远端 CI 构建，直接本地构建加载验收即可（已记入项目记忆 `ci`）。
+- **本地生产构建**：`pnpm build`（`wxt build`，WXT 0.21.5 + Vite 8.3.6）退出 0，耗时 5.504s，生成 `.output/chrome-mv3`。
+- **Playwright Chromium 真实扩展端到端验收（加载 `.output/chrome-mv3` 打开 `options.html#account`）**：
+  - 1280×900 桌面端（CNY 显示模式、关闭今日收支）：有效汇率 7.2 单笔奖励正常换算显示 `+¥75.60`；无效汇率 0 多笔奖励摘要保持原币 `+$10.50 +1`，点击展开账本显示 `今日签到` 与 `已确认奖励`（`+USD 10.50 已入账`、`+200 Points 已入账 赠金`）；昨日过期奖励完整隐藏；无嵌套按钮（`nestedButtons: 0`）、无横向溢出（`1280/1280`）。
+  - 实时存储联动：在页面保持打开时通过 `chrome.storage.local.set` 写入 `acc-3` 当日新奖励（`5 USD`），未刷新页面即实时渲染 `+¥36.00`。
+  - 390×844 窄屏：无嵌套按钮（`nestedButtons: 0`）、无横向溢出（`390/390`），全程 `pageerror: 0`。
+  - 截图证据留存于本地忽略目录 `.scratch/account-card-checkin-awards/artifacts/local/ext-desktop.png` 与 `ext-mobile.png`。
