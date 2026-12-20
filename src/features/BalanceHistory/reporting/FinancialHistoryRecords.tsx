@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next"
 
+import { FinancialObservationDetails } from "~/components/FinancialObservationDetails"
 import {
   Table,
   TableBody,
@@ -8,7 +9,6 @@ import {
   TableHeader,
   TableRow,
 } from "~/components/ui/table"
-import { FinancialObservationDetails } from "~/features/AccountManagement/components/FinancialObservationDetails"
 import { subtractDecimal } from "~/services/amounts/decimal"
 import {
   ASSET_KINDS,

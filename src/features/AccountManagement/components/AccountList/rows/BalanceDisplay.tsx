@@ -1,17 +1,29 @@
+import type { TFunction } from "i18next"
 import React, { useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import CheckinAwards from "~/components/CheckinAwards"
 import { useUserPreferencesContext } from "~/contexts/UserPreferencesContext"
 import { useAccountActionsContext } from "~/features/AccountManagement/actions/AccountActionsContext"
 import { NetInflowEstimateDisplay } from "~/features/AccountManagement/components/NetInflowEstimateDisplay"
 import { useBalanceAsOf } from "~/features/AccountManagement/data/useBalanceAsOf"
+import type { ConfirmedAward } from "~/services/amounts/awards"
+import {
+  safeReadCheckinAwards,
+  selectCurrentCheckinAwardsResult,
+} from "~/services/checkin/autoCheckin/awards"
 import {
   NET_INFLOW_REASONS,
   NET_INFLOW_STATUSES,
 } from "~/services/history/dailyBalanceHistory/netInflow"
 import { getDisplayCurrency } from "~/services/preferences/currencyDisplay"
-import type { DisplaySiteData } from "~/types"
+import type { CurrencyType, DisplaySiteData } from "~/types"
+import type { CheckinAccountResult } from "~/types/autoCheckin"
 import { TODAY_INCOME_ESTIMATE_STATUS } from "~/types/dailyBalanceHistory"
+import {
+  formatCheckinAwardValue,
+  selectPrimaryCheckinAward,
+} from "~/utils/core/checkinAwardPresentation"
 import { getNetInflowReasonLabel } from "~/utils/core/netInflowPresentation"
 import { openAccountBaseUrl } from "~/utils/navigation/sitePages"
 
@@ -27,6 +39,53 @@ import { useAccountCashflow } from "./useAccountCashflow"
 
 interface BalanceDisplayProps {
   site: DisplaySiteData
+}
+
+/** 摘要属于现有展开按钮，窄屏也要保留签到标签。 */
+function renderAwardSummary(
+  result: CheckinAccountResult | undefined,
+  awards: ConfirmedAward[],
+  currencyType: CurrencyType | undefined,
+  exchangeRate: number | undefined,
+  locale: string,
+  t: TFunction<"account">,
+) {
+  if (!result) return null
+  const award = selectPrimaryCheckinAward(awards)
+  if (!award) return null
+  const { text, isPositive } = formatCheckinAwardValue({
+    award,
+    result,
+    locale,
+    currencyType,
+    exchangeRate,
+    compact: true,
+    unknownAssetLabel: t("autoCheckin:execution.awards.unknownAsset"),
+    unknownAmountLabel: (asset) =>
+      t("autoCheckin:execution.awards.amountUnknown", { asset }),
+  })
+  return (
+    <FinancialSummaryItem>
+      <span className="shrink-0 @max-sm/account-row:hidden">
+        {t("financial.todayCheckInAward")}
+      </span>
+      <span className="hidden shrink-0 @max-sm/account-row:inline">
+        {t("financial.shortCheckInAward")}
+      </span>
+      <span
+        className={
+          isPositive
+            ? "text-cashflow-income tabular-nums"
+            : "text-muted-foreground tabular-nums"
+        }
+      >
+        {text}
+      </span>
+      {awards.length > 1 && (
+        <span className="shrink-0">+{awards.length - 1}</span>
+      )}
+    </FinancialSummaryItem>
+  )
 }
 
 const BalanceDisplay: React.FC<BalanceDisplayProps> = React.memo(({ site }) => {
@@ -102,6 +161,33 @@ const BalanceDisplay: React.FC<BalanceDisplayProps> = React.memo(({ site }) => {
         (item) => item.netInflow?.status === NET_INFLOW_STATUSES.Available,
       ))
   const showActivity = showTodayCashflow && (hasCashflow || showNet)
+  const { latestCheckInAwardResult } = site
+  const currentAwards = useMemo(
+    () =>
+      latestCheckInAwardResult
+        ? safeReadCheckinAwards(latestCheckInAwardResult)
+        : [],
+    [latestCheckInAwardResult],
+  )
+  const currentCheckInAwardResult = selectCurrentCheckinAwardsResult(
+    latestCheckInAwardResult,
+    site,
+    asOf,
+    currentAwards,
+  )
+  const checkinAwardSummary = renderAwardSummary(
+    currentCheckInAwardResult,
+    currentAwards,
+    displayCurrency,
+    site.exchangeRate,
+    i18n.language,
+    t,
+  )
+  const hasSummary = showActivity || Boolean(checkinAwardSummary)
+  const activityNote =
+    netInflowEnabled && estimate && !showNet
+      ? getNetInflowReasonLabel(estimate.status, t)
+      : undefined
   const hasUsage = !!(
     site.usage?.cost ||
     site.usageObservations?.some((usage) => usage.cost) ||
@@ -110,16 +196,14 @@ const BalanceDisplay: React.FC<BalanceDisplayProps> = React.memo(({ site }) => {
     site.referenceConsumption ||
     site.referenceIncome
   )
+  const hasActivityDetails = showActivity || hasUsage || Boolean(counters)
+  const usage = hasUsage && <AccountConsumptionDetails site={site} inLedger />
   return (
     <FinancialBalanceDisplay
       currencyType={displayCurrency}
       exchangeRate={site.exchangeRate}
       syncedAt={site.last_sync_time}
-      activityNote={
-        netInflowEnabled && estimate && !showNet
-          ? getNetInflowReasonLabel(estimate.status, t)
-          : undefined
-      }
+      activityNote={activityNote}
       activitySite={hasUsage ? site : undefined}
       snapshot={site.balanceSnapshot}
       profileDetails={
@@ -149,9 +233,9 @@ const BalanceDisplay: React.FC<BalanceDisplayProps> = React.memo(({ site }) => {
           .join(" · ")
       }
       summary={
-        showActivity && (
+        hasSummary ? (
           <>
-            {hasCashflow && (
+            {showActivity && hasCashflow && (
               <FinancialSummaryItem>
                 <span className="@max-sm/account-row:hidden">
                   {t("financial.today")}
@@ -163,13 +247,14 @@ const BalanceDisplay: React.FC<BalanceDisplayProps> = React.memo(({ site }) => {
                 {income.visible && income.content}
               </FinancialSummaryItem>
             )}
-            {showNet && (
+            {showActivity && showNet && (
               <FinancialSummaryItem>
                 <NetInflowEstimateDisplay estimate={estimate} compact />
               </FinancialSummaryItem>
             )}
+            {checkinAwardSummary}
           </>
-        )
+        ) : undefined
       }
       subscriptionDetails={renderSubscriptionSummary(
         site,
@@ -178,8 +263,25 @@ const BalanceDisplay: React.FC<BalanceDisplayProps> = React.memo(({ site }) => {
         i18n.language,
       )}
       usageDetails={
-        showActivity || hasUsage || counters ? (
+        hasActivityDetails || currentCheckInAwardResult ? (
           <div className="space-y-2">
+            {currentCheckInAwardResult && (
+              <div className="space-y-1">
+                <h4 className="font-medium">
+                  {t("financial.todayCheckInAward")}
+                </h4>
+                <CheckinAwards
+                  result={currentCheckInAwardResult}
+                  awards={currentAwards}
+                  currencyType={displayCurrency}
+                  exchangeRate={site.exchangeRate}
+                  inLedger
+                />
+              </div>
+            )}
+            {!hasActivityDetails && activityNote && (
+              <p className="text-muted-foreground">{activityNote}</p>
+            )}
             {showActivity && (
               <>
                 {expense.visible && (
@@ -214,10 +316,12 @@ const BalanceDisplay: React.FC<BalanceDisplayProps> = React.memo(({ site }) => {
                   <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
                     {t("financial.activitySources")}
                   </summary>
-                  <AccountConsumptionDetails site={site} inLedger />
+                  {usage}
                 </details>
+              ) : currentCheckInAwardResult ? (
+                <div className="border-t border-border pt-2">{usage}</div>
               ) : (
-                <AccountConsumptionDetails site={site} inLedger />
+                usage
               ))}
           </div>
         ) : undefined

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next"
 
 import { useDevUnlocked } from "~/utils/core/devMode"
 
-/** Keep provenance available without competing with the financial values. */
+/** 技术来源仅在开发者模式下展开。 */
 export function FinancialObservationDetails({
   children,
 }: {

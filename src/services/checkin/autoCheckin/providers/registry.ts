@@ -45,6 +45,7 @@ import {
 import {
   CHATFLOWS_CHECK_IN_STATUS_ENDPOINT,
   getChatflowsCheckInPeriod,
+  getChatflowsCheckInPeriodBounds,
 } from "~/services/apiService/sub2api/checkin/chatflowsCheckInProtocol"
 import {
   createDaiguaCheckInStatusEndpoint,
@@ -227,6 +228,8 @@ interface AutoCheckinMethodDefinitionBase {
   readonly supportsRouteOverride?: boolean
   /** A verified non-calendar reset; omitted methods retain local-day cache rules. */
   readonly statusPeriodKey?: (timestamp: number) => string | number
+  /** 非自然日协议提供当前周期的下一次重置时刻。 */
+  readonly nextPeriodResetAt?: (timestamp: number) => number
 }
 
 /** These methods can award again or lack a verified duplicate guarantee. Never queue replays. */
@@ -964,6 +967,8 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     presentation: { sourceNameKey: "methods.sources.chatflows" },
     id: AUTO_CHECKIN_METHOD_IDS.ChatflowsDailyCheckIn,
     statusPeriodKey: getChatflowsCheckInPeriod,
+    nextPeriodResetAt: (timestamp) =>
+      getChatflowsCheckInPeriodBounds(timestamp).nextResetAt,
     siteTypes: [SITE_TYPES.SUB2API],
     source: {
       kind: AUTO_CHECKIN_METHOD_SOURCE_KINDS.ThirdParty,
@@ -1059,6 +1064,16 @@ export function getCheckInMethodStatusPeriodKey(
   const definition: AutoCheckinMethodDefinition =
     AUTO_CHECKIN_METHOD_DEFINITIONS[methodId]
   return definition.statusPeriodKey?.(timestamp)
+}
+
+/** 由协议提供非自然日周期的下一次重置时刻。 */
+export function getCheckInMethodNextPeriodResetAt(
+  methodId: CheckInMethodId,
+  now: number,
+) {
+  const definition: AutoCheckinMethodDefinition =
+    AUTO_CHECKIN_METHOD_DEFINITIONS[methodId]
+  return definition.nextPeriodResetAt?.(now)
 }
 
 /** Unranked protocols remain peers; generic protocols are automatic-selection fallbacks. */

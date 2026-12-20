@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next"
 
+import { FinancialObservationDetails } from "~/components/FinancialObservationDetails"
 import { cn } from "~/lib/utils"
 import { isKnownOrStaleObservation } from "~/services/amounts/balance"
 import type { BalancePosition } from "~/services/amounts/balance"
@@ -23,7 +24,6 @@ import {
 import { useDevUnlocked } from "~/utils/core/devMode"
 import { convertCurrencyAmount, formatAssetAmount } from "~/utils/core/money"
 
-import { FinancialObservationDetails } from "../../FinancialObservationDetails"
 import { FinancialObservationTime } from "../../FinancialObservationTime"
 
 /** Emphasize balances over their components; keep classification in diagnostics. */

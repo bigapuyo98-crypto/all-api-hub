@@ -4,56 +4,79 @@ import {
   BALANCE_VALIDITY_KINDS,
   OBSERVATION_STATUSES,
 } from "~/services/amounts/financialConstants"
+import { getCheckinAwardResetDeadline } from "~/services/checkin/autoCheckin/awards"
 import type { DisplaySiteData } from "~/types"
 
 const MAX_TIMEOUT_MS = 2_147_483_647
 
-/** Refresh time-sensitive projections at expiry and when a suspended view resumes. */
-export function useBalanceAsOf(
-  sites: ReadonlyArray<
-    Pick<
-      DisplaySiteData,
-      | "balanceSnapshot"
-      | "manualBalanceSnapshot"
-      | "allowances"
-      | "subscription"
-    >
-  >,
-): number {
-  const [asOf, setAsOf] = useState(Date.now)
-  const deadlines = useMemo(
-    () =>
-      sites.flatMap((site) => [
-        ...(site.subscription?.expireTime
-          ? [Date.parse(site.subscription.expireTime)]
-          : []),
-        ...[site.balanceSnapshot, site.manualBalanceSnapshot].flatMap(
-          (snapshot) =>
-            snapshot?.positions.flatMap((position) => [
-              ...(position.validity.kind === BALANCE_VALIDITY_KINDS.Expires
-                ? [position.validity.at]
-                : []),
-              ...(position.window?.resetsAt !== undefined
-                ? [position.window.resetsAt]
-                : []),
-              ...(position.window &&
-              position.amount.status === OBSERVATION_STATUSES.Stale
-                ? [position.window.end]
-                : []),
-            ]) ?? [],
-        ),
-        ...(site.allowances?.entries.flatMap((entry) => [
-          ...(entry.validity.kind === BALANCE_VALIDITY_KINDS.Expires
-            ? [entry.validity.at]
-            : []),
-          ...("resetsAt" in entry.constraint.window &&
-          entry.constraint.window.resetsAt !== undefined
-            ? [entry.constraint.window.resetsAt]
-            : []),
-        ]) ?? []),
-      ]),
-    [sites],
+type ClockSite = Partial<
+  Pick<
+    DisplaySiteData,
+    | "balanceSnapshot"
+    | "manualBalanceSnapshot"
+    | "allowances"
+    | "subscription"
+    | "latestCheckInAwardResult"
+    | "checkIn"
+    | "siteType"
+    | "baseUrl"
+  >
+>
+
+/** 过期、窗口重置和沿用旧值的窗口结束都会改变余额展示。 */
+function balanceDeadlines(snapshot: ClockSite["balanceSnapshot"]) {
+  return (
+    snapshot?.positions.flatMap(({ validity, window, amount }) => [
+      ...(validity.kind === BALANCE_VALIDITY_KINDS.Expires
+        ? [validity.at]
+        : []),
+      ...(window?.resetsAt !== undefined ? [window.resetsAt] : []),
+      ...(window && amount.status === OBSERVATION_STATUSES.Stale
+        ? [window.end]
+        : []),
+    ]) ?? []
   )
+}
+
+/** 套餐的有效期和用量重置各自影响可用额度。 */
+function allowanceDeadlines(allowances: ClockSite["allowances"]) {
+  return (
+    allowances?.entries.flatMap(({ validity, constraint: { window } }) => [
+      ...(validity.kind === BALANCE_VALIDITY_KINDS.Expires
+        ? [validity.at]
+        : []),
+      ...("resetsAt" in window && window.resetsAt !== undefined
+        ? [window.resetsAt]
+        : []),
+    ]) ?? []
+  )
+}
+
+/** 同一账号只需为最近的有效截止时间唤醒一次。 */
+function siteDeadlines(site: ClockSite, now: number) {
+  const resetAt = getCheckinAwardResetDeadline(
+    site.latestCheckInAwardResult,
+    site,
+    now,
+  )
+  return [
+    ...(resetAt !== undefined ? [resetAt] : []),
+    ...(site.subscription?.expireTime
+      ? [Date.parse(site.subscription.expireTime)]
+      : []),
+    ...balanceDeadlines(site.balanceSnapshot),
+    ...balanceDeadlines(site.manualBalanceSnapshot),
+    ...allowanceDeadlines(site.allowances),
+  ]
+}
+
+/** 在各类期限到达或视图恢复时重新投影。 */
+export function useBalanceAsOf(sites: readonly ClockSite[]): number {
+  const [asOf, setAsOf] = useState(Date.now)
+  const deadlines = useMemo(() => {
+    const now = Date.now()
+    return sites.flatMap((site) => siteDeadlines(site, now))
+  }, [sites])
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined

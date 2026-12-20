@@ -549,6 +549,7 @@ export type TokenUsage = { upload: number; download: number }
 
 // 展示用的站点数据 (兼容当前 UI)
 export interface DisplaySiteData {
+  latestCheckInAwardResult?: import("~/types/autoCheckin").CheckinAccountResult
   syncedProfile?: AccountSyncedProfileSnapshot
   referenceConsumption?: import("~/services/accounts/metrics/consumptionProjection").ReferenceCashflow
   referenceIncome?: import("~/services/accounts/metrics/consumptionProjection").ReferenceCashflow

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 
 import { FINANCIAL_METRIC_KINDS } from "~/components/financialMetricKinds"
 import { FinancialMetricLabel } from "~/components/FinancialMetricLabel"
+import { FinancialObservationDetails } from "~/components/FinancialObservationDetails"
 import { Badge, Button } from "~/components/ui"
 import { ACCOUNT_USAGE_SCOPES } from "~/constants/accountUsage"
 import { CURRENCIES } from "~/constants/money"
@@ -27,7 +28,6 @@ import {
 } from "~/utils/core/balancePresentation"
 import { formatAssetAmount, formatCompactAssetAmount } from "~/utils/core/money"
 
-import { FinancialObservationDetails } from "../../FinancialObservationDetails"
 import { FinancialObservationTime } from "../../FinancialObservationTime"
 
 type ConsumptionObservation = AccountUsageSummary & {

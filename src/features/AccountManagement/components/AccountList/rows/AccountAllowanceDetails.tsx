@@ -2,6 +2,7 @@ import { useMemo } from "react"
 import { useTranslation } from "react-i18next"
 
 import { DateTime } from "~/components/DateTime"
+import { FinancialObservationDetails } from "~/components/FinancialObservationDetails"
 import { useBalanceAsOf } from "~/features/AccountManagement/data/useBalanceAsOf"
 import {
   accountAllowanceEntryKey,
@@ -29,7 +30,6 @@ import {
 } from "~/utils/core/budgetPresentation"
 import { TIME_DISPLAY_MODES } from "~/utils/core/timeDisplay"
 
-import { FinancialObservationDetails } from "../../FinancialObservationDetails"
 import { AllowanceAmounts, getSecondaryMetrics } from "./AllowanceAmounts"
 import { sharesRemainingObservation } from "./allowanceObservation"
 import {

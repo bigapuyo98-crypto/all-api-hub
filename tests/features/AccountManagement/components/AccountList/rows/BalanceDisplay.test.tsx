@@ -5,6 +5,7 @@ import React from "react"
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { ACCOUNT_USAGE_SCOPES } from "~/constants/accountUsage"
+import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { CURRENCIES, CURRENCY_DISPLAY_MODES } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import BalanceDisplay from "~/features/AccountManagement/components/AccountList/rows/BalanceDisplay"
@@ -33,6 +34,7 @@ import {
 } from "~/services/accounts/metrics/consumptionProjection"
 import { buildAccountRefreshUpdate } from "~/services/accounts/refresh/accountRefreshUpdate"
 import { acceptUsageState } from "~/services/accounts/refresh/usageAcceptance"
+import { confirmedAward } from "~/services/amounts/awards"
 import { balancePosition, observeAmount } from "~/services/amounts/balance"
 import { budgetConstraint } from "~/services/amounts/budgets"
 import {
@@ -65,6 +67,7 @@ import {
   ACCOUNT_TODAY_METRIC_REASONS,
   ACCOUNT_TODAY_METRIC_STATUSES,
 } from "~/types/accountTodayStats"
+import { CHECKIN_RESULT_STATUS } from "~/types/autoCheckin"
 import { toggleDevUnlocked } from "~/utils/core/devMode"
 import * as sitePages from "~/utils/navigation/sitePages"
 import { server } from "~~/tests/msw/server"
@@ -1998,6 +2001,206 @@ describe("BalanceDisplay", () => {
       handleRefreshAccount: vi.fn().mockResolvedValue(undefined),
       refreshingAccountId: null,
     })
+  })
+
+  const checkinReceipt = (value: unknown = "10.5", timestamp = Date.now()) => ({
+    accountId: "account-1",
+    accountName: "Test",
+    status: CHECKIN_RESULT_STATUS.SUCCESS,
+    timestamp,
+    awards: [
+      confirmedAward({
+        id: "credit",
+        asset: { kind: ASSET_KINDS.Currency, code: "USD" },
+        value,
+        observedAt: timestamp,
+        source: {
+          kind: EVIDENCE_KINDS.Reported,
+          adapter: "fixture",
+          operation: "checkin",
+          contractVersion: "1",
+        },
+        scope: accountBalanceScope({
+          baseUrl: "https://example.com",
+          accountId: "account-1",
+        }),
+      }),
+    ],
+  })
+
+  it.each([
+    [CURRENCIES.USD, "+$10.50"],
+    [CURRENCIES.CNY, "+¥73.50"],
+    [CURRENCY_DISPLAY_MODES.Original, "+$10.50"],
+  ] as const)(
+    "关闭收支时仍按 %s 显示签到并通过同一按钮展开",
+    (currencyDisplay, expected) => {
+      mockUseUserPreferencesContext.mockReturnValue({
+        currencyType: CURRENCIES.CNY,
+        currencyDisplay,
+        showTodayCashflow: false,
+      })
+      const site = buildDisplaySiteData({
+        exchangeRate: 7,
+        latestCheckInAwardResult: checkinReceipt(),
+      })
+      render(<BalanceDisplay site={site} />)
+      const summary = screen.getByRole("button", { name: /todayCheckInAward/ })
+      expect(
+        within(summary).getByText("account:financial.shortCheckInAward"),
+      ).toHaveClass("@max-sm/account-row:inline")
+      expect(within(summary).getByText(expected)).toHaveClass(
+        "text-cashflow-income",
+      )
+      expect(within(summary).queryByRole("button")).toBeNull()
+      expect(screen.queryByRole("group", { name: /todayIncome/ })).toBeNull()
+      fireEvent.click(within(summary).getByText(expected))
+      expect(summary).toHaveAttribute("aria-expanded", "true")
+      const ledger = within(screen.getByRole("region"))
+      expect(
+        ledger.getByRole("heading", {
+          name: "account:financial.todayCheckInAward",
+        }),
+      ).toBeVisible()
+      expect(
+        ledger.getByRole("list", { name: /execution.awards.title/ }),
+      ).toHaveTextContent(
+        currencyDisplay === CURRENCY_DISPLAY_MODES.Original
+          ? /\+USD\s10.50/
+          : expected,
+      )
+    },
+  )
+
+  it("选择正额主奖励并列出全部奖励，开发者模式不嵌套技术明细，不改变今日收入", () => {
+    window.localStorage.removeItem("aah_dev_features_unlocked")
+    toggleDevUnlocked()
+    onTestFinished(() =>
+      window.localStorage.removeItem("aah_dev_features_unlocked"),
+    )
+    const result = checkinReceipt()
+    result.awards.unshift(
+      ...checkinReceipt(0).awards,
+      ...checkinReceipt(null).awards,
+    )
+    const site = buildDisplaySiteData(
+      {
+        latestCheckInAwardResult: result,
+        todayIncome: { USD: 2, CNY: 14 },
+        exchangeRate: 7,
+      },
+      ["USD"],
+    )
+    render(<BalanceDisplay site={site} />)
+    expect(
+      screen.getByRole("group", { name: /todayIncome/ }),
+    ).toHaveTextContent("+$2.00")
+    const summary = screen.getByRole("button", { name: /todayCheckInAward/ })
+    expect(within(summary).getByText("+$10.50")).toBeVisible()
+    expect(within(summary).getByText("+2")).toBeVisible()
+    fireEvent.click(summary)
+    const list = within(
+      screen.getByRole("list", { name: /execution.awards.title/ }),
+    )
+    expect(list.getAllByRole("listitem")).toHaveLength(3)
+    expect(list.getByText("+$0.00")).toBeVisible()
+    expect(list.getByText(/amountUnknown/)).toBeVisible()
+    expect(list.queryByText(/technicalDetails/)).toBeNull()
+  })
+
+  it("页面保持打开时在 Chatflows 重置瞬间移除摘要和已展开的奖励", () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const timestamp = Date.parse("2026-12-20T03:59:59.999Z")
+    vi.setSystemTime(timestamp)
+    const site = buildDisplaySiteData({
+      siteType: SITE_TYPES.SUB2API,
+      latestCheckInAwardResult: {
+        ...checkinReceipt(1, timestamp),
+        methodId: AUTO_CHECKIN_METHOD_IDS.ChatflowsDailyCheckIn,
+      },
+    })
+    render(<BalanceDisplay site={site} />)
+    fireEvent.click(screen.getByRole("button", { name: /todayCheckInAward/ }))
+    expect(
+      screen.getByRole("list", { name: /execution.awards.title/ }),
+    ).toBeVisible()
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(screen.queryByText(/CheckInAward/)).toBeNull()
+    expect(
+      screen.queryByRole("list", { name: /execution.awards.title/ }),
+    ).toBeNull()
+  })
+
+  it("未知金额仍保留签到标签，原生金额未知时不显示零", () => {
+    const site = buildDisplaySiteData({
+      latestCheckInAwardResult: checkinReceipt(null),
+    })
+    render(<BalanceDisplay site={site} />)
+    const summary = screen.getByRole("button", { name: /todayCheckInAward/ })
+    expect(within(summary).getByText(/amountUnknown/)).toHaveClass(
+      "text-muted-foreground",
+    )
+    expect(summary).not.toHaveTextContent("+$0.00")
+  })
+
+  it("仅有签到奖励时保留净流入说明，昨日记录不留下空摘要", () => {
+    mockUseUserPreferencesContext.mockReturnValue({
+      currencyType: "USD",
+      showTodayCashflow: false,
+      preferences: {
+        balanceHistory: { estimatedTodayIncome: { enabled: true } },
+      },
+    })
+    const site = buildDisplaySiteData({
+      netInflowEstimate: { status: "missing_baseline", estimates: [] },
+      latestCheckInAwardResult: checkinReceipt(0),
+    })
+    const { rerender } = render(<BalanceDisplay site={site} />)
+    expect(screen.getByText("+$0.00")).toHaveClass("text-muted-foreground")
+    const summary = screen.getByRole("button", { name: /todayCheckInAward/ })
+    fireEvent.click(summary)
+    expect(screen.getByRole("region")).toHaveTextContent(
+      "account:netInflow.reasons.baseline",
+    )
+    fireEvent.click(summary)
+    const yesterday = new Date()
+    yesterday.setDate(yesterday.getDate() - 1)
+    rerender(
+      <BalanceDisplay
+        site={{
+          ...site,
+          latestCheckInAwardResult: checkinReceipt(2, yesterday.getTime()),
+        }}
+      />,
+    )
+    expect(screen.queryByText(/CheckInAward/)).toBeNull()
+    expect(summary).not.toBeInTheDocument()
+  })
+
+  it("关闭收支时分隔奖励和已有消费来源", () => {
+    mockUseUserPreferencesContext.mockReturnValue({
+      currencyType: "USD",
+      showTodayCashflow: false,
+    })
+    const site = buildDisplaySiteData(
+      {
+        latestCheckInAwardResult: checkinReceipt(),
+        todayIncome: { USD: 1, CNY: 7 },
+      },
+      ["USD"],
+    )
+    render(<BalanceDisplay site={site} />)
+    fireEvent.click(screen.getByRole("button", { name: /todayCheckInAward/ }))
+    const details = within(screen.getByRole("region"))
+    const income = details.getByText("account:financial.reportedIncome")
+    expect(income).toBeVisible()
+    expect(income.closest(".border-t.border-border.pt-2")).toBeTruthy()
+    expect(details.queryByText("account:financial.activitySources")).toBeNull()
   })
 
   it("updates native balances without a floating-point animation and preserves daily cashflow actions", async () => {

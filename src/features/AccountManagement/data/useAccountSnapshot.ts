@@ -1,3 +1,4 @@
+import { isEqual } from "lodash-es"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { RuntimeActionIds } from "~/constants/runtimeActions"
@@ -12,6 +13,9 @@ import {
   AUTO_REFRESH_UPDATE_MESSAGE_TYPE,
   AUTO_REFRESH_UPDATE_TYPES,
 } from "~/services/accounts/refresh/constants"
+import { safeReadCheckinAwards } from "~/services/checkin/autoCheckin/awards"
+import { autoCheckinStorage } from "~/services/checkin/autoCheckin/storage"
+import { AUTO_CHECKIN_STORAGE_KEYS } from "~/services/core/storageKeys"
 import { dailyBalanceHistoryStorage } from "~/services/history/dailyBalanceHistory/storage"
 import { estimateTodayIncomeForAccount } from "~/services/history/dailyBalanceHistory/todayIncomeEstimate"
 import { tagStorage } from "~/services/tags/tagStorage"
@@ -25,13 +29,94 @@ import type {
   Tag,
   TagStore,
 } from "~/types"
+import type { AutoCheckinStatus } from "~/types/autoCheckin"
 import type { TodayIncomeEstimateResult } from "~/types/dailyBalanceHistory"
 import { onRuntimeMessage } from "~/utils/browser/runtimeMessages"
+import {
+  hasStorageChangedListener,
+  onStorageChanged,
+} from "~/utils/browser/storage"
 import { getDayKeyFromUnixSeconds } from "~/utils/core/dayKey"
 import { createLogger } from "~/utils/core/logger"
 
 /** Account reads, visible projections and per-account reload ordering share one owner. */
 const logger = createLogger("AccountDataContext")
+
+/** 签到状态使用独立版本，读取失败时仍可展示账号。 */
+async function readAutoCheckinStatusForAccounts() {
+  try {
+    return await autoCheckinStorage.getStatus({ throwOnError: false })
+  } catch {
+    // 未来版本的签到状态也可能抛错，不影响账号快照。
+    return null
+  }
+}
+
+/** 首屏与存储事件共享读取顺序，只允许最新一次提交。 */
+function useAccountCheckinStatus() {
+  const [autoCheckinStatus, setAutoCheckinStatus] =
+    useState<AutoCheckinStatus | null>(null)
+  const sequence = useRef({ latest: 0 })
+  // 账号与签到并行读取，提交时再判断有无更新的存储通知。
+  const readStatus = useCallback(async () => {
+    const request = ++sequence.current.latest
+    const status = await readAutoCheckinStatusForAccounts()
+    return () => {
+      if (request === sequence.current.latest) setAutoCheckinStatus(status)
+    }
+  }, [])
+  const refreshStatus = useCallback(async () => {
+    const apply = await readStatus()
+    apply()
+  }, [readStatus])
+  useEffect(() => {
+    const requests = sequence.current
+    const unsubscribe = onStorageChanged((changes, areaName) => {
+      if (
+        areaName === "local" &&
+        Object.hasOwn(changes, AUTO_CHECKIN_STORAGE_KEYS.AUTO_CHECKIN_STATUS)
+      ) {
+        void refreshStatus()
+      }
+    })
+    return () => {
+      requests.latest++
+      unsubscribe()
+    }
+  }, [refreshStatus])
+  const refreshWithoutListener = useCallback(() => {
+    if (!hasStorageChangedListener()) return refreshStatus()
+  }, [refreshStatus])
+  return { autoCheckinStatus, readStatus, refreshWithoutListener }
+}
+
+/** 存储反序列化会重建对象，沿用内容相同的行，避免重启其余额时钟。 */
+function useAwardDisplayData(
+  sites: DisplaySiteData[],
+  status: AutoCheckinStatus | null,
+) {
+  const previous = useRef<DisplaySiteData[]>([])
+  const displayData = useMemo(() => {
+    const byId = new Map(previous.current.map((site) => [site.id, site]))
+    const rows = sites.map((site) => {
+      const result = status?.perAccount?.[site.id]
+      const row =
+        result && safeReadCheckinAwards(result).length
+          ? { ...site, latestCheckInAwardResult: result }
+          : site
+      const prior = byId.get(site.id)
+      return prior && isEqual(row, prior) ? prior : row
+    })
+    return rows.length === previous.current.length &&
+      rows.every((row, i) => row === previous.current[i])
+      ? previous.current
+      : rows
+  }, [sites, status])
+  useEffect(() => {
+    previous.current = displayData
+  }, [displayData])
+  return displayData
+}
 
 /** Optional history failure must not prevent current saved-account data from loading. */
 async function readBalanceHistoryForEstimates(enabled: boolean) {
@@ -57,6 +142,9 @@ export function useAccountSnapshot({
   const [accounts, setAccounts] = useState<SiteAccount[]>([])
   const [bookmarks, setBookmarks] = useState<SiteBookmark[]>([])
   const [displayData, setDisplayData] = useState<DisplaySiteData[]>([])
+  const { autoCheckinStatus, readStatus, refreshWithoutListener } =
+    useAccountCheckinStatus()
+  const awardDisplayData = useAwardDisplayData(displayData, autoCheckinStatus)
   const [stats, setStats] = useState<AccountStats>(createEmptyAccountStats)
   const [lastUpdateTime, setLastUpdateTime] = useState<Date>()
   const [hasLoadedAccountData, setHasLoadedAccountData] = useState(false)
@@ -155,12 +243,18 @@ export function useAccountSnapshot({
         logger.debug("Loading account data")
         await accountCheckInState.resetExpiredCheckIns()
         const appliedTargetedReload = appliedTargetedReloadRef.current
-        const [accountSnapshot, currentTagStore, balanceHistory] =
+        const statusPromise = readStatus()
+        const [accountSnapshot, currentTagStore, balanceHistory, applyStatus] =
           await Promise.all([
             accountReadModels.getAccountManagementSnapshot(),
             tagStorage.getTagStore(),
             readBalanceHistoryForEstimates(estimatedTodayIncomeEnabled),
-          ])
+            statusPromise,
+          ]).catch(async (error) => {
+            // 全量读取已推进签到序号，账号或标签失败时仍须提交最新签到。
+            await statusPromise.then((apply) => apply())
+            throw error
+          })
         if (appliedTargetedReload !== appliedTargetedReloadRef.current)
           return load()
         const {
@@ -197,6 +291,7 @@ export function useAccountSnapshot({
         setBookmarks(allBookmarks)
         setStats(accountStats)
         setDisplayData(displaySiteData)
+        applyStatus()
         const entryIdSet = new Set<string>([
           ...displaySiteData.map((site) => site.id),
           ...allBookmarks.map((bookmark) => bookmark.id),
@@ -228,6 +323,7 @@ export function useAccountSnapshot({
       estimatedTodayIncomeEnabled,
       prevTotalConsumption,
       prevBalances,
+      readStatus,
     ],
   )
 
@@ -268,7 +364,7 @@ export function useAccountSnapshot({
     loadAccountData()
   }, [loadAccountData, refreshKey])
 
-  const reloadAccountsById = useCallback(
+  const reloadStoredAccounts = useCallback(
     async (accountIds: string[]) => {
       const uniqueIds = Array.from(
         new Set(
@@ -409,6 +505,16 @@ export function useAccountSnapshot({
     ],
   )
 
+  const reloadAccountsById = useCallback(
+    async (accountIds: string[]) => {
+      await Promise.all([
+        reloadStoredAccounts(accountIds),
+        refreshWithoutListener(),
+      ])
+    },
+    [reloadStoredAccounts, refreshWithoutListener],
+  )
+
   // Reload persisted observations so rows and memoized filters cross days together.
   // This performs no provider requests and never executes a check-in.
   useLocalDayChange(() => {
@@ -464,7 +570,7 @@ export function useAccountSnapshot({
   return {
     accounts,
     bookmarks,
-    displayData,
+    displayData: awardDisplayData,
     stats,
     lastUpdateTime,
     hasLoadedAccountData,

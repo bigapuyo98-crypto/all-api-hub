@@ -43,6 +43,8 @@ import {
 import { createCompatibilityCheckInConfig } from "~/services/checkin/autoCheckin/configuration/compatibilityConfig"
 import { getSelectedCheckInStatus } from "~/services/checkin/autoCheckin/discovery/inspection"
 import { mergeCompatibilityCheckInStatus } from "~/services/checkin/autoCheckin/state"
+import { autoCheckinStorage } from "~/services/checkin/autoCheckin/storage"
+import { AUTO_CHECKIN_STORAGE_KEYS } from "~/services/core/storageKeys"
 import type {
   ProtectionBypassSurface,
   ProtectionBypassUserCommand,
@@ -50,10 +52,18 @@ import type {
 import { TAG_STORE_VERSION } from "~/services/tags/tagStoreUtils"
 import type { ActiveSortField } from "~/types"
 import { ACCOUNT_TODAY_METRIC_STATUSES } from "~/types/accountTodayStats"
+import {
+  CHECKIN_RESULT_STATUS,
+  type AutoCheckinStatus,
+} from "~/types/autoCheckin"
 import type { CheckInConfig } from "~/types/checkIn"
 import { DAILY_BALANCE_HISTORY_STORE_SCHEMA_VERSION } from "~/types/dailyBalanceHistory"
 import { SortingCriteriaType } from "~/types/sorting"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
+import {
+  hasStorageChangedListener,
+  onStorageChanged,
+} from "~/utils/browser/storage"
 import {
   automaticExecution,
   userCommandExecution,
@@ -237,6 +247,15 @@ vi.mock("~/lib/notify", () => ({
   },
 }))
 
+vi.mock("~/services/checkin/autoCheckin/storage", () => ({
+  autoCheckinStorage: { getStatus: vi.fn() },
+}))
+vi.mock("~/utils/browser/storage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/utils/browser/storage")>()),
+  hasStorageChangedListener: vi.fn(),
+  onStorageChanged: vi.fn(),
+}))
+
 vi.mock("~/services/accounts/accountStorage/accountCheckInState", () => ({
   accountCheckInState: { resetExpiredCheckIns: mockResetExpiredCheckIns },
 }))
@@ -367,6 +386,9 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(autoCheckinStorage.getStatus).mockReset().mockResolvedValue(null)
+  vi.mocked(hasStorageChangedListener).mockReturnValue(true)
+  vi.mocked(onStorageChanged).mockReturnValue(() => {})
   vi.spyOn(browser.runtime, "sendMessage").mockResolvedValue({
     success: true,
     tabIds: [],
@@ -705,6 +727,146 @@ function ContextProbe({
   }, [ctx, onChange])
   return null
 }
+
+describe("账号卡片签到奖励快照", () => {
+  const getStatus = vi.mocked(autoCheckinStorage.getStatus)
+  const saved = (accountId: string, quota: number) => ({
+    accountId,
+    accountName: accountId,
+    timestamp: 1234,
+    status: CHECKIN_RESULT_STATUS.SUCCESS,
+    reward: { quota },
+  })
+  const a = saved("a", 500000)
+  const b = saved("b", 200000)
+  const changed = {
+    [AUTO_CHECKIN_STORAGE_KEYS.AUTO_CHECKIN_STATUS]: { newValue: "serialized" },
+  }
+  beforeEach(() => {
+    mockGetAllAccounts.mockResolvedValue([
+      { id: "a" },
+      { id: "b" },
+      { id: "c" },
+    ])
+  })
+
+  it("首屏保留带奖励的原始结果，忽略空记录且只读一次账号和标签", async () => {
+    getStatus.mockResolvedValue({
+      perAccount: { a, b, c: { ...saved("c", 0), awards: [] } },
+    })
+    const ctx = await renderAccountDataProvider()
+    await waitFor(() => expect(ctx().displayData).toHaveLength(3))
+    expect(
+      ctx().displayData.map((site) => site.latestCheckInAwardResult),
+    ).toEqual([a, b, undefined])
+    expect(getStatus).toHaveBeenCalledExactlyOnceWith({ throwOnError: false })
+    expect(mockGetAllAccounts).toHaveBeenCalledTimes(1)
+    expect(mockGetTagStore).toHaveBeenCalledTimes(1)
+  })
+
+  it("仅重读本地签到键并复用未变化的奖励行，过期读取不能覆盖新值", async () => {
+    getStatus.mockResolvedValue({ perAccount: { a, b } })
+    const ctx = await renderAccountDataProvider()
+    await waitFor(() => expect(ctx().displayData).toHaveLength(3))
+    const first = ctx().displayData
+    const notify = vi.mocked(onStorageChanged).mock.calls[0]![0]
+    await act(async () => {
+      notify(changed, "sync")
+      notify({ unrelated: { newValue: "ignore" } }, "local")
+      notify(Object.create(changed), "local")
+    })
+    expect(getStatus).toHaveBeenCalledTimes(1)
+    const pending = createDeferred<AutoCheckinStatus>()
+    const next = saved("a", 900000)
+    getStatus
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({ perAccount: { a: next, b: { ...b } } })
+    await act(async () => {
+      notify(changed, "local")
+      notify(changed, "local")
+    })
+    expect(ctx().displayData[0]?.latestCheckInAwardResult).toBe(next)
+    expect(ctx().displayData[1]).toBe(first[1])
+    expect(ctx().displayData[2]).toBe(first[2])
+    const latest = ctx().displayData
+    await act(async () => pending.resolve({ perAccount: { a } }))
+    expect(ctx().displayData).toBe(latest)
+    await act(async () => notify(changed, "local"))
+    expect(ctx().displayData).toBe(latest)
+    getStatus.mockResolvedValue(null)
+    await act(async () => notify(changed, "local"))
+    expect(ctx().displayData[0]?.latestCheckInAwardResult).toBeUndefined()
+    expect(mockGetAllAccounts).toHaveBeenCalledTimes(1)
+    expect(mockGetTagStore).toHaveBeenCalledTimes(1)
+  })
+
+  it("首屏与通知交错时账号快照保留最近一次签到读取", async () => {
+    const initial = createDeferred<AutoCheckinStatus>()
+    getStatus
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValue({ perAccount: { b } })
+    const ctx = await renderAccountDataProvider()
+    await waitFor(() => expect(getStatus).toHaveBeenCalledTimes(1))
+    const notify = vi.mocked(onStorageChanged).mock.calls[0]![0]
+    await act(async () => notify(changed, "local"))
+    await act(async () => initial.resolve({ perAccount: { a } }))
+    expect(
+      ctx().displayData.map((site) => site.latestCheckInAwardResult),
+    ).toEqual([undefined, b, undefined])
+  })
+
+  it("全量重载因标签读取失败时仍提交最新签到，迟到的通知读取不能覆盖它", async () => {
+    const ctx = await renderAccountDataProvider()
+    await waitFor(() => expect(ctx().displayData).toHaveLength(3))
+    const notify = vi.mocked(onStorageChanged).mock.calls[0]![0]
+    const pending = createDeferred<AutoCheckinStatus>()
+    getStatus
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ perAccount: { a } })
+    mockGetTagStore.mockRejectedValueOnce(new Error("storage unavailable"))
+    await act(async () => {
+      notify(changed, "local")
+      await ctx().loadAccountData()
+    })
+    await act(async () => pending.resolve({ perAccount: { b } }))
+    expect(
+      ctx().displayData.map((site) => site.latestCheckInAwardResult),
+    ).toEqual([a, undefined, undefined])
+    expect(getStatus).toHaveBeenCalledTimes(3)
+    expect(mockGetAllAccounts).toHaveBeenCalledTimes(2)
+    expect(mockGetTagStore).toHaveBeenCalledTimes(2)
+  })
+
+  it("无存储监听时定向重载和无账号变更的签到通知均更新奖励", async () => {
+    vi.mocked(hasStorageChangedListener).mockReturnValue(false)
+    const ctx = await renderAccountDataProvider()
+    await waitFor(() => expect(ctx().displayData).toHaveLength(3))
+    mockGetAccountById.mockResolvedValueOnce({ id: "a" })
+    getStatus.mockResolvedValue({ perAccount: { a } })
+    await act(async () => ctx().reloadAccountsById(["a"]))
+    expect(ctx().displayData[0]?.latestCheckInAwardResult).toBe(a)
+    getStatus.mockResolvedValue({ perAccount: { b } })
+    await act(async () => {
+      const listener = (globalThis as any).__accountDataContextRuntimeListener
+      listener({
+        action: RuntimeActionIds.AutoCheckinRunCompleted,
+        updatedAccountIds: [],
+      })
+    })
+    expect(ctx().displayData[1]?.latestCheckInAwardResult).toBe(b)
+    expect(getStatus).toHaveBeenCalledTimes(3)
+    expect(mockGetAllAccounts).toHaveBeenCalledTimes(1)
+    expect(mockGetTagStore).toHaveBeenCalledTimes(1)
+  })
+
+  it("未来版本签到状态无法读取时仍展示账号", async () => {
+    getStatus.mockRejectedValue(new Error("Unsupported schema"))
+    const ctx = await renderAccountDataProvider()
+    await waitFor(() => expect(ctx().displayData).toHaveLength(3))
+    expect(getStatus).toHaveBeenCalledTimes(1)
+    expect(ctx().displayData[0]?.latestCheckInAwardResult).toBeUndefined()
+  })
+})
 
 describe("AccountDataContext handleReorder", () => {
   it("persists pinned order when pinned accounts are reordered", async () => {

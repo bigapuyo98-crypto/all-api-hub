@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest"
 
+import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
+import { SITE_TYPES } from "~/constants/siteType"
 import {
   confirmedAward,
   mergeConfirmedAwards,
   type ConfirmedAward,
 } from "~/services/amounts/awards"
+import { staleObservation } from "~/services/amounts/balance"
 import {
   ASSET_KINDS,
   AWARD_KINDS,
@@ -13,10 +16,26 @@ import {
   FINANCIAL_SUBJECT_KINDS,
   SCOPE_SELECTION_KINDS,
 } from "~/services/amounts/financialConstants"
-import { readCheckinAwards } from "~/services/checkin/autoCheckin/awards"
+import {
+  getCheckinAwardResetDeadline,
+  preserveCheckinAwards,
+  readCheckinAwards,
+  selectCurrentCheckinAwardsResult,
+} from "~/services/checkin/autoCheckin/awards"
+import { CHECKIN_RESULT_STATUS } from "~/types/autoCheckin"
+import type { CheckInMethodId, CheckInMethodStatus } from "~/types/checkIn"
+import {
+  formatLocalDayKey,
+  getDayKeyFromUnixSeconds,
+} from "~/utils/core/dayKey"
+import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
 
 describe("check-in award presentation facts", () => {
-  const grant = (value: unknown, nativeUnitsPerAsset?: number) =>
+  const grant = (
+    value: unknown,
+    nativeUnitsPerAsset?: number,
+    observedAt = 1234,
+  ) =>
     confirmedAward({
       id: "grant",
       asset: { kind: ASSET_KINDS.Currency, code: "USD" },
@@ -28,7 +47,7 @@ describe("check-in award presentation facts", () => {
         contractVersion: "1",
         kind: EVIDENCE_KINDS.Reported,
       },
-      observedAt: 1234,
+      observedAt,
       scope: {
         subject: {
           kind: FINANCIAL_SUBJECT_KINDS.Account,
@@ -42,6 +61,379 @@ describe("check-in award presentation facts", () => {
       },
       event: { namespace: "claim", id: "record-1" },
     })
+  const reset = Date.parse("2026-12-20T04:00:00Z")
+  const receipt = (timestamp: number, methodId?: string) => ({
+    accountId: "account",
+    accountName: "Test",
+    status: CHECKIN_RESULT_STATUS.SUCCESS,
+    timestamp,
+    methodId,
+    awards: [grant("10.50", undefined, timestamp)],
+  })
+
+  it("按 Chatflows 的 04:00 UTC 划分奖励，允许跨午夜保留同一周期奖励", () => {
+    const previous = receipt(
+      reset - 1,
+      AUTO_CHECKIN_METHOD_IDS.ChatflowsDailyCheckIn,
+    )
+    const failed = {
+      ...previous,
+      awards: [],
+      status: CHECKIN_RESULT_STATUS.FAILED,
+    }
+    const next = { ...failed, timestamp: reset }
+    expect(preserveCheckinAwards(previous, next)).toBe(next)
+    const previousDay = { ...previous, siteDay: "2026-12-19" }
+    expect(preserveCheckinAwards(previousDay, failed).siteDay).toBe(
+      previousDay.siteDay,
+    )
+    expect(
+      preserveCheckinAwards(previousDay, {
+        ...next,
+        siteDay: previousDay.siteDay,
+      }).awards,
+    ).toEqual([])
+    expect(
+      preserveCheckinAwards(
+        { ...previous, timestamp: reset - 8 * 3600000 },
+        failed,
+      ).awards,
+    ).toEqual(previous.awards)
+  })
+
+  const select = selectCurrentCheckinAwardsResult
+  const {
+    ChatflowsDailyCheckIn: chatflows,
+    GogogoDailyCheckIn: gogogo,
+    NewApiDailyCheckIn: newApi,
+  } = AUTO_CHECKIN_METHOD_IDS
+  const localNow = new Date(2026, 11, 20, 1).getTime()
+  const yesterday = new Date(2026, 11, 19, 23).getTime()
+  const withStatus = (
+    methodId: CheckInMethodId,
+    status?: CheckInMethodStatus,
+  ) =>
+    buildCheckInConfig({
+      selection: { mode: "manual", methodId },
+      methodKnowledge: {
+        methods: {
+          [methodId]: {
+            detection: {
+              outcome: "matched",
+              evidence: { source: "probe", observedAt: localNow },
+            },
+            status,
+          },
+        },
+      },
+    })
+
+  it("只合并同账号同方法奖励，兼容缺少方法标识的历史记录", () => {
+    const previous = receipt(localNow, newApi)
+    const empty = { ...previous, awards: [] }
+    const other = { ...empty, accountId: "other" }
+    const switched = { ...empty, methodId: chatflows }
+    expect(preserveCheckinAwards(previous, other)).toBe(other)
+    expect(preserveCheckinAwards(previous, switched)).toBe(switched)
+    expect(
+      preserveCheckinAwards(previous, switched, { preferPreviousResult: true }),
+    ).toBe(previous)
+    expect(preserveCheckinAwards(receipt(localNow), empty).awards).toEqual(
+      previous.awards,
+    )
+    expect(
+      preserveCheckinAwards(previous, empty, { preferPreviousResult: true }),
+    ).toBe(previous)
+    expect(
+      preserveCheckinAwards(
+        empty,
+        { ...previous },
+        { preferPreviousResult: true },
+      ).awards,
+    ).toEqual(previous.awards)
+    expect(preserveCheckinAwards(empty, { ...empty })).toEqual(empty)
+    const dated = { ...previous, siteDay: "2026-12-20" }
+    expect(preserveCheckinAwards(dated, empty).siteDay).toBe(dated.siteDay)
+    expect(
+      preserveCheckinAwards(
+        previous,
+        { ...empty, siteDay: dated.siteDay },
+        { preferPreviousResult: true },
+      ),
+    ).toBe(previous)
+    const undated = preserveCheckinAwards(previous, empty)
+    expect(undated).not.toHaveProperty("siteDay")
+    expect(
+      preserveCheckinAwards({ ...previous, siteDay: "2026-12-19" }, empty),
+    ).toBe(empty)
+    expect(
+      preserveCheckinAwards(previous, { ...empty, methodId: undefined }),
+    ).not.toHaveProperty("siteDay")
+  })
+
+  it("无事件编号的奖励仅在执行凭据重放或复用原奖励集合时去重", () => {
+    const award = { ...grant(1), event: undefined }
+    const first = {
+      ...receipt(localNow),
+      awards: [award],
+      executionReceiptId: "r1",
+    }
+    const again = { ...first, awards: [{ ...award }] }
+    expect(preserveCheckinAwards(first, again).awards).toHaveLength(1)
+    expect(
+      preserveCheckinAwards(first, { ...again, executionReceiptId: "r2" })
+        .awards,
+    ).toHaveLength(2)
+    expect(
+      preserveCheckinAwards(first, { ...again, executionReceiptId: undefined })
+        .awards,
+    ).toHaveLength(2)
+    expect(
+      preserveCheckinAwards(first, { ...first, executionReceiptId: undefined })
+        .awards,
+    ).toHaveLength(1)
+    const legacy = {
+      ...receipt(localNow),
+      awards: undefined,
+      reward: { quota: 1 },
+    }
+    expect(preserveCheckinAwards(legacy, { ...legacy }).awards).toHaveLength(2)
+  })
+
+  it("本地记录和未知方法仍能显示，未保存的方法状态不提供站点时区", () => {
+    const checkIn = buildCheckInConfig()
+    const local = receipt(localNow, newApi)
+    expect(select(local, { checkIn }, localNow)).toBe(local)
+    const dated = { ...receipt(localNow, gogogo), siteDay: "2026-12-20" }
+    expect(select(dated, { checkIn }, localNow)).toBe(dated)
+    expect(
+      select(receipt(yesterday, "retired:method"), {}, localNow),
+    ).toBeUndefined()
+    const legacy = JSON.parse(
+      '{"methodKnowledge":{"methods":{"new-api:daily-checkin":{}}}}',
+    )
+    expect(select(local, { checkIn: legacy }, localNow)).toBe(local)
+  })
+
+  it("同时检验结果与每笔已知奖励的 Chatflows 周期", () => {
+    const before = receipt(reset - 1, chatflows)
+    expect(select(before, {}, reset - 1)).toBe(before)
+    expect(select(before, {}, reset)).toBeUndefined()
+    expect(select({ ...before, timestamp: reset }, {}, reset)).toBeUndefined()
+    const stale = before.awards.map((award) => ({
+      ...award,
+      amount: staleObservation(award.amount),
+    }))
+    const after = receipt(reset, chatflows)
+    expect(
+      select({ ...after, awards: [...after.awards, ...stale] }, {}, reset),
+    ).toBeUndefined()
+    expect(
+      select({ ...before, awards: after.awards }, {}, reset),
+    ).toBeUndefined()
+    const unknown = { ...receipt(reset, chatflows), awards: [grant(undefined)] }
+    expect(select(unknown, {}, reset)).toBe(unknown)
+  })
+
+  it("仅展示可读奖励，旧记录优先按有效日期归属", () => {
+    const current = receipt(localNow)
+    expect(select(undefined, {}, localNow)).toBeUndefined()
+    for (const invalid of [
+      { timestamp: NaN },
+      { awards: [] },
+      { awards: [{ ...grant(1), id: "" }] },
+      { siteDay: "2026-12-19" },
+    ]) {
+      expect(select({ ...current, ...invalid }, {}, localNow)).toBeUndefined()
+    }
+    expect(select(receipt(yesterday), {}, localNow)).toBeUndefined()
+    const old = { ...receipt(yesterday), siteDay: "2026-12-20" }
+    expect(select(old, {}, localNow)).toBe(old)
+    for (const status of [
+      CHECKIN_RESULT_STATUS.SKIPPED,
+      CHECKIN_RESULT_STATUS.FAILED,
+    ]) {
+      const preserved = { ...current, status, siteDay: "invalid" }
+      expect(select(preserved, {}, localNow)).toBe(preserved)
+    }
+  })
+
+  it("排除方法已切换、站点不匹配或已探明不支持的记录", () => {
+    const result = receipt(reset, chatflows)
+    const siteType = SITE_TYPES.SUB2API
+    expect(
+      select(result, { siteType, checkIn: buildCheckInConfig() }, reset),
+    ).toBe(result)
+    expect(select(result, { siteType }, reset)).toBe(result)
+    expect(
+      select(result, { siteType, checkIn: withStatus(chatflows) }, reset),
+    ).toBe(result)
+    expect(
+      select(result, { siteType, checkIn: withStatus(gogogo) }, reset),
+    ).toBeUndefined()
+    expect(
+      select(result, { siteType: SITE_TYPES.NEW_API }, reset),
+    ).toBeUndefined()
+    const checkIn = buildCheckInConfig({
+      methodKnowledge: {
+        methods: {
+          [chatflows]: {
+            detection: {
+              outcome: "unsupported",
+              evidence: { source: "probe", observedAt: reset },
+            },
+          },
+        },
+      },
+    })
+    expect(select(result, { siteType, checkIn }, reset)).toBeUndefined()
+  })
+
+  const checked = (observedAt: number, periodKey?: string) =>
+    ({
+      outcome: "known",
+      today: "checked",
+      evidence: { source: "probe", observedAt, periodKey },
+    }) as const
+  const lastKnown = (
+    status: ReturnType<typeof checked> & { resetTimeZone?: string },
+  ) =>
+    ({
+      outcome: "unknown",
+      reason: "network",
+      attemptedAt: localNow,
+      lastKnown: status,
+    }) as const
+
+  it("Gogogo 以服务端日期与有效观测共同判定跨日记录", () => {
+    const current = { ...receipt(yesterday, gogogo), siteDay: "2026-12-20" }
+    const dayAhead = { ...current, siteDay: "2026-12-21" }
+    const account = (status: CheckInMethodStatus) => ({
+      checkIn: withStatus(gogogo, status),
+    })
+    const observed = checked(localNow, dayAhead.siteDay)
+    expect(select(dayAhead, account(observed), localNow)).toBe(dayAhead)
+    expect(select(current, account(observed), localNow)).toBeUndefined()
+    expect(select(dayAhead, account(lastKnown(observed)), localNow)).toBe(
+      dayAhead,
+    )
+    expect(
+      select(dayAhead, account(checked(yesterday, dayAhead.siteDay)), localNow),
+    ).toBeUndefined()
+    expect(
+      select(current, account(checked(yesterday, current.siteDay)), localNow),
+    ).toBe(current)
+    expect(
+      select(
+        current,
+        account({ ...checked(localNow), today: "not_checked" }),
+        localNow,
+      ),
+    ).toBeUndefined()
+    expect(select(current, {}, localNow)).toBe(current)
+    expect(select(dayAhead, {}, localNow)).toBeUndefined()
+    const unverifiedDay = { ...dayAhead, timestamp: localNow }
+    expect(select(unverifiedDay, {}, localNow)).toBe(unverifiedDay)
+  })
+
+  it("Gogogo 缺少有效站点日期时要求当日结果与当前已签到证据", () => {
+    const current = { ...receipt(localNow, gogogo), siteDay: "2026-02-31" }
+    const account = { checkIn: withStatus(gogogo, checked(localNow)) }
+    expect(select(current, account, localNow)).toBe(current)
+    expect(
+      select(receipt(yesterday, gogogo), account, localNow),
+    ).toBeUndefined()
+    for (const status of [
+      undefined,
+      checked(yesterday),
+      lastKnown(checked(localNow)),
+    ]) {
+      expect(
+        select(current, { checkIn: withStatus(gogogo, status) }, localNow),
+      ).toBeUndefined()
+    }
+  })
+
+  it("仅允许 Qulink 的 New API 时区，支持上次有效观测，并安全回退无效时区", () => {
+    const now = Date.parse("2026-12-20T16:00:00Z")
+    const result = {
+      ...receipt(now - 1, newApi),
+      resetTimeZone: "Asia/Shanghai",
+    }
+    const qulink = {
+      baseUrl: "https://qulink.cyou",
+      siteType: SITE_TYPES.QULINK,
+    }
+    expect(select(result, qulink, now - 1)).toBe(result)
+    expect(select(result, qulink, now)).toBeUndefined()
+    const siteDay = formatLocalDayKey(new Date(now))
+    // 设备已到次日时改用仍在前一天的时区，保证两种日历总能区分。
+    const resetTimeZone = siteDay === "2026-12-20" ? "Asia/Shanghai" : "UTC"
+    const local = { ...result, siteDay, resetTimeZone }
+    const otherSite = {
+      baseUrl: "https://example.org",
+      siteType: SITE_TYPES.NEW_API,
+    }
+    expect(getDayKeyFromUnixSeconds(now / 1000, resetTimeZone)).not.toBe(
+      siteDay,
+    )
+    expect(select(local, otherSite, now)).toBe(local)
+    expect(select(local, qulink, now)).toBeUndefined()
+    expect(
+      select({ ...result, siteDay: "2026-12-20" }, qulink, now),
+    ).toBeUndefined()
+    const checkIn = withStatus(
+      newApi,
+      lastKnown({ ...checked(now - 1), resetTimeZone: result.resetTimeZone }),
+    )
+    expect(
+      select(receipt(now - 1, newApi), { ...qulink, checkIn }, now),
+    ).toBeUndefined()
+    const invalid = { ...result, resetTimeZone: "Invalid/Zone" }
+    expect(
+      getCheckinAwardResetDeadline(
+        { ...result, resetTimeZone: "" },
+        { ...qulink, checkIn },
+        now,
+      ),
+    ).toBeUndefined()
+    expect(
+      getCheckinAwardResetDeadline(receipt(now, newApi), qulink, now),
+    ).toBeUndefined()
+    expect(
+      select(
+        { ...invalid, methodId: AUTO_CHECKIN_METHOD_IDS.HuihuiDailyCheckIn },
+        {},
+        now,
+      ),
+    ).toBeUndefined()
+    const fallback = { ...invalid, timestamp: localNow }
+    expect(select(fallback, qulink, localNow)).toBe(fallback)
+    const dated = { ...result, siteDay: "2026-12-21" }
+    expect(select(dated, qulink, now)).toBe(dated)
+    expect(
+      select({ ...result, timestamp: Number.MAX_VALUE }, qulink, now),
+    ).toBeUndefined()
+    expect(getCheckinAwardResetDeadline(result, qulink, now - 1)).toBe(now)
+    expect(
+      getCheckinAwardResetDeadline(
+        result,
+        { baseUrl: "https://example.org" },
+        now - 1,
+      ),
+    ).toBeUndefined()
+    expect(getCheckinAwardResetDeadline(invalid, qulink, now)).toBeUndefined()
+    expect(
+      getCheckinAwardResetDeadline(
+        receipt(reset - 1, chatflows),
+        {},
+        reset - 1,
+      ),
+    ).toBe(reset)
+    expect(getCheckinAwardResetDeadline(receipt(now), {}, now)).toBeUndefined()
+    expect(getCheckinAwardResetDeadline(undefined, {}, now)).toBeUndefined()
+  })
+
   it("distinguishes an unreported grant amount from an invalid reported value", () => {
     expect(grant(undefined).amount.status).toBe("unknown")
     expect(grant(null).amount.status).toBe("unknown")

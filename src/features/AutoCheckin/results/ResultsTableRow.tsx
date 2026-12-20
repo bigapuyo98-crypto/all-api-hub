@@ -1,11 +1,11 @@
 import { useTranslation } from "react-i18next"
 
 import AccountLinkButton from "~/components/AccountLinkButton"
+import CheckinAwards from "~/components/CheckinAwards"
 import { DateTime } from "~/components/DateTime"
 import { TableCell, TableRow } from "~/components/ui"
 import { Z_INDEX } from "~/constants/designTokens"
 import { AccountCredentialRecoveryGuidance } from "~/features/AccountManagement/credentialRecovery/AccountCredentialRecoveryGuidance"
-import CheckinAwards from "~/features/AutoCheckin/results/CheckinAwards"
 import type { ResultsTableActionsProps } from "~/features/AutoCheckin/results/ResultsTable.types"
 import ResultsTableRowActions from "~/features/AutoCheckin/results/ResultsTableRowActions"
 import ResultStatusBadge from "~/features/AutoCheckin/results/ResultStatusBadge"
