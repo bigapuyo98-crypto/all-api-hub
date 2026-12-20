@@ -8,6 +8,7 @@ import {
   normalizeAccountLogin,
   resolveAccountLogin,
 } from "~/services/accountLogin/configCodec"
+import { isAgentRouterLoginUrl } from "~/services/accountLogin/providers/agentrouter/config"
 import { normalizeAccountSiteProfileUrlForStorage } from "~/services/accounts/accountSiteProfile/urls"
 import {
   accountAllowanceSnapshotSchema,
@@ -19,6 +20,7 @@ import {
   coerceAccountIdentity,
   hasSameAccountRequestIdentity,
   isSameRemoteAccountEndpoint,
+  normalizeAccountIdentity,
 } from "~/services/accounts/identity/accountIdentity"
 import { normalizeAccountTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStats"
 import {
@@ -33,10 +35,12 @@ import {
 import { staleUsageSummary } from "~/services/accounts/refresh/usageAcceptance"
 import { readSubscriptionActivation } from "~/services/accounts/subscriptionActivation"
 import { normalizeSyncedProfile } from "~/services/accounts/syncedProfile"
+import { isCompatibleAccountFamily } from "~/services/accountSiteDefinitions/contracts"
 import {
   ANYROUTER_CONSOLE,
   isAnyRouterConsole,
 } from "~/services/accountSiteDefinitions/deployments"
+import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions/registry"
 import {
   balanceSnapshotSchema,
   staleObservation,
@@ -47,7 +51,10 @@ import {
   FINANCIAL_COVERAGE,
   FINANCIAL_SUBJECT_KINDS,
 } from "~/services/amounts/financialConstants"
-import { financialIncomeFactSchema } from "~/services/amounts/income"
+import {
+  financialIncomeFactSchema,
+  type FinancialIncomeFact,
+} from "~/services/amounts/income"
 import {
   financialConsumptionFactSchema,
   reportedUsageCostSchema,
@@ -698,6 +705,67 @@ export type AccountUpdateOptions = {
   userTimestampMode: AccountUpdateUserTimestampMode
 }
 
+/** 按事实来源识别对账协议，避免站点重新识别后误判独立账务域。 */
+function isSameOriginIncomeSource(adapter: string) {
+  return (
+    adapter === "new-api-family" ||
+    isCompatibleAccountFamily(getAccountSiteDefinition(adapter)?.adapterFamily)
+  )
+}
+
+/** 站点无法解析时，只有旧数据的未知来源和独立账务域可以保留。 */
+function matchesIncomeAuthority(
+  origin: string | null,
+  fact: FinancialIncomeFact,
+) {
+  const { authority } = fact.scope
+  if (origin === authority) return true
+  if (isAgentRouterLoginUrl(origin) || isAgentRouterLoginUrl(authority))
+    return false
+  if (!origin && authority === "legacy:unknown-authority") return true
+  return !isSameOriginIncomeSource(fact.amount.source.adapter)
+}
+
+/** 显式用户钱包必须同时匹配远端用户和有效来源。 */
+function matchesIncomeIdentity(
+  account: SiteAccount,
+  fact: FinancialIncomeFact,
+) {
+  const { walletId, authority } = fact.scope
+  const origin = tryParseOrigin(account.site_url)
+  if (walletId?.startsWith("user:")) {
+    const accountUserId = normalizeAccountIdentity(account.account_info.id)
+    return (
+      accountUserId !== null &&
+      walletId === `user:${accountUserId}` &&
+      origin === authority
+    )
+  }
+  return matchesIncomeAuthority(origin, fact)
+}
+
+/** 展示与历史仅消费当前账号名下的收入事实。 */
+export function incomeForAccount(account: SiteAccount) {
+  return account.account_info.reportedIncome?.filter((fact) =>
+    matchesIncomeIdentity(account, fact),
+  )
+}
+
+/** 整份表单可能携带旧身份的事实，显式传入也要核对归属。 */
+function invalidateReboundIncome(account: SiteAccount, supplied: boolean) {
+  return account.account_info.reportedIncome?.map((fact) =>
+    supplied && matchesIncomeIdentity(account, fact)
+      ? fact
+      : {
+          ...fact,
+          amount: staleObservation(
+            fact.amount,
+            BALANCE_IDENTITY_CHANGED_REASON,
+          ),
+        },
+  )
+}
+
 /**
  * Applies a partial update to a stored `SiteAccount`.
  *
@@ -889,12 +957,10 @@ export function applySiteAccountUpdates(params: {
           ...fact,
           amount: staleObservation(fact.amount),
         }))
-    if (params.updates.account_info?.reportedIncome === undefined)
-      result.account_info.reportedIncome =
-        result.account_info.reportedIncome?.map((fact) => ({
-          ...fact,
-          amount: staleObservation(fact.amount),
-        }))
+    result.account_info.reportedIncome = invalidateReboundIncome(
+      result,
+      params.updates.account_info?.reportedIncome !== undefined,
+    )
   }
   if (
     !hasSameAccountRequestIdentity(result, normalized) &&

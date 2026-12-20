@@ -6,9 +6,12 @@ import { accountMutations } from "~/services/accounts/accountStorage/accountMuta
 import { accountPresentation } from "~/services/accounts/accountStorage/accountPresentation"
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/accountDefaults"
+import { resolveAccountTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStatsResolver"
 import { buildNewApiBalanceObservation } from "~/services/apiService/newApiFamily/default/accountData"
+import { incomeSource } from "~/services/apiService/newApiFamily/default/incomeLogParsing"
 import * as history from "~/services/history/dailyBalanceHistory/capture"
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
+import { buildPeriodIncome } from "~~/tests/test-utils/financialPeriod"
 
 const origin = "https://agentrouter.org"
 const observedAt = Date.now()
@@ -330,4 +333,339 @@ it("prevents the previous refresh from overwriting an accepted zero balance", as
   expect(
     (await read()).account_info.balance?.positions[0]?.amount,
   ).toMatchObject({ value: "0" })
+})
+
+function reading() {
+  const day = new Date(observedAt)
+  return {
+    sources: [
+      {
+        ...incomeSource(1),
+        status: "complete" as const,
+        contributedPageCount: 1,
+      },
+      {
+        ...incomeSource(4),
+        status: "complete" as const,
+        contributedPageCount: 1,
+        usdTextSum: "25",
+        usdTextCount: 1,
+      },
+    ],
+    windowStartMs: day.setHours(0, 0, 0, 0),
+    windowEndMs: day.setHours(24, 0, 0, 0),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    observedAt,
+  }
+}
+
+it.each([undefined, "500000"])(
+  "收入与余额 %s 共用一次代数和历史写入，不刷新未观测的资料",
+  async (quota) => {
+    const { id, account, input, read } = await setup()
+    const generation = await accountMutations.beginBalanceRefresh(id, account)
+    const baseline = { ...input, expectedGeneration: generation! }
+    await accountMutations.updateAccountFromCheckInSync({
+      ...baseline,
+      observedAt: observedAt - 3000,
+      userGroup: "first",
+    })
+    const previous = await read()
+    const capture = vi
+      .spyOn(history, "maybeCaptureDailyBalanceSnapshot")
+      .mockResolvedValue(true)
+    capture.mockClear()
+    await expect(
+      accountMutations.updateAccountFromCheckInSync({
+        ...baseline,
+        quota,
+        todayIncome: reading(),
+      }),
+    ).resolves.toEqual({
+      committed: true,
+      balanceCommitted: quota !== undefined,
+      incomeCommitted: true,
+    })
+    const saved = await read()
+    expect(saved.balanceRefreshGeneration).toBe(generation! + 1)
+    expect(saved.account_info.syncedProfile).toEqual(
+      previous.account_info.syncedProfile,
+    )
+    expect(saved.account_info.today_income).toBe(12_500_000)
+    expect(saved.account_info.todayStatsAvailability).toEqual({
+      ...resolveAccountTodayStatsAvailability(previous),
+      income: { status: "unavailable", reason: "legacy_unclassified" },
+    })
+    expect(saved.account_info.reportedIncome).toMatchObject([
+      {
+        amount: {
+          value: "25",
+          observedAt,
+          source: {
+            adapter: "new-api",
+            operation: "/api/log/self:credited-quota",
+          },
+        },
+        scope: {
+          authority: origin,
+          walletId: "user:1",
+          subject: { accountId: id },
+        },
+        coverage: "complete",
+        cumulative: true,
+      },
+    ])
+    expect(capture).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        generation: generation! + 1,
+        accountId: id,
+        reportedIncome: saved.account_info.reportedIncome,
+      }),
+    )
+    expect(
+      accountPresentation.convertToDisplayData(saved).todayIncome.USD,
+    ).toBe(25)
+    expect(
+      await accountMutations.updateAccountFromRefresh(
+        id,
+        { last_sync_time: 1 },
+        undefined,
+        account,
+        undefined,
+        generation!,
+      ),
+    ).toBeNull()
+    capture.mockRestore()
+  },
+)
+
+it("无有效观测不更新账号时间，余额单独同步不改资料和收入", async () => {
+  const { input, read } = await setup()
+  await accountMutations.updateAccountFromCheckInSync({
+    ...input,
+    userGroup: "team",
+    todayIncome: reading(),
+  })
+  const saved = await read()
+  const next = {
+    ...input,
+    expectedGeneration: saved.balanceRefreshGeneration,
+    observedAt: observedAt + 5000,
+  }
+  const failed = { ...reading(), sources: [incomeSource(1), incomeSource(4)] }
+  for (const todayIncome of [failed, undefined]) {
+    await expect(
+      accountMutations.updateAccountFromCheckInSync({ ...next, todayIncome }),
+    ).resolves.toEqual({
+      committed: false,
+      balanceCommitted: false,
+      incomeCommitted: false,
+    })
+    expect(await read()).toEqual(saved)
+  }
+  await accountMutations.updateAccountFromCheckInSync({
+    ...next,
+    todayIncome: failed,
+    quota: "0",
+  })
+  const after = await read()
+  expect(after.account_info.syncedProfile).toEqual(
+    saved.account_info.syncedProfile,
+  )
+  expect(after.account_info.reportedIncome).toEqual(
+    saved.account_info.reportedIncome,
+  )
+  expect(after.account_info.today_income).toBe(12_500_000)
+  expect(after.account_info.todayStatsAvailability).toEqual(
+    saved.account_info.todayStatsAvailability,
+  )
+})
+
+it.each(["user", "mirror"])(
+  "完整编辑切换 %s 时旧收入标旧，列表、汇总和历史均隔离",
+  async (change) => {
+    const { id, input, read } = await setup()
+    await accountMutations.updateAccountFromCheckInSync({
+      ...input,
+      todayIncome: reading(),
+    })
+    const old = await read()
+    const userId = change === "user" ? "other" : "1"
+    const site_url = change === "mirror" ? "https://ps.air-outer.com" : origin
+    const update = {
+      site_url,
+      account_info: { ...old.account_info, id: userId },
+    }
+    expect(
+      await accountMutations.updateAccount(id, update, {
+        userTimestampMode: AccountUpdateUserTimestampMode.Touch,
+      }),
+    ).toBe(true)
+    const rebound = await read()
+    expect(rebound.account_info.reportedIncome).toMatchObject([
+      { amount: { status: "stale", value: "25" } },
+    ])
+    for (const account of [rebound, { ...old, ...update }]) {
+      const view = accountPresentation.convertToDisplayData(account)
+      expect(view.reportedIncome).toEqual([])
+      expect(view.incomeProjection?.groups).toEqual([])
+      expect(view.todayIncome.USD).toBe(0)
+      expect(view.referenceIncome).toBeUndefined()
+    }
+    const capture = vi
+      .spyOn(history, "maybeCaptureDailyBalanceSnapshot")
+      .mockResolvedValue(true)
+    capture.mockClear()
+    await accountMutations.updateAccountFromCheckInSync({
+      ...input,
+      origin: site_url,
+      userId,
+      quota: "500000",
+      expectedGeneration: rebound.balanceRefreshGeneration,
+    })
+    expect(capture).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ reportedIncome: [] }),
+    )
+    capture.mockRestore()
+  },
+)
+
+it("部分值覆盖卡片上次完整值，确认空日才清零", async () => {
+  const { input, read } = await setup()
+  await accountMutations.updateAccountFromCheckInSync({
+    ...input,
+    todayIncome: reading(),
+  })
+  const before = await read()
+  const partial = reading()
+  partial.sources[0] = {
+    ...partial.sources[0]!,
+    usdTextSum: "5",
+    usdTextCount: 1,
+  }
+  const sources = [partial.sources[0]!, incomeSource(4)]
+  await accountMutations.updateAccountFromCheckInSync({
+    ...input,
+    expectedGeneration: before.balanceRefreshGeneration,
+    todayIncome: { ...partial, sources },
+  })
+  const middle = await read()
+  expect(middle.account_info.reportedIncome).toMatchObject([
+    { amount: { value: "5" }, coverage: "partial" },
+  ])
+  expect(
+    accountPresentation.convertToDisplayData(middle).todayStatsAvailability
+      .income.status,
+  ).toBe("partial")
+  const empty = reading()
+  empty.sources[1] = { ...empty.sources[1]!, usdTextSum: "0", usdTextCount: 0 }
+  await accountMutations.updateAccountFromCheckInSync({
+    ...input,
+    expectedGeneration: middle.balanceRefreshGeneration,
+    todayIncome: empty,
+  })
+  const after = await read()
+  expect(after.account_info.reportedIncome).toMatchObject([
+    { amount: { value: "0" }, coverage: "complete" },
+  ])
+  expect(after.account_info.today_income).toBe(0)
+})
+
+it.each([
+  SITE_TYPES.NEW_API,
+  SITE_TYPES.ONE_API,
+  SITE_TYPES.SHELL_API,
+  "new-api-family",
+])("按实际来源 %s 拒绝跨站点收入，并保留当前身份的有效参考收入", (adapter) => {
+  const account = buildSiteAccount({
+    site_type: SITE_TYPES.UNKNOWN,
+    site_url: "https://current.example",
+  })
+  const other = buildPeriodIncome(account.id, "25")
+  other.amount.source.adapter = adapter
+  delete other.scope.walletId
+  account.account_info.reportedIncome = [other]
+  account.account_info.legacyFinancial = {
+    schemaVersion: 1,
+    capturedAt: Date.now(),
+    cashflow: { income: 500000 },
+  }
+  const view = accountPresentation.convertToDisplayData(account)
+  expect(view.reportedIncome).toEqual([])
+  expect(view.referenceIncome?.amount.USD).toBe(1)
+  expect(view.todayIncome.USD).toBe(1)
+})
+
+it("账号缺少用户号时不接受字面量 user:null 的远端钱包", () => {
+  const account = buildSiteAccount({ site_url: origin })
+  account.account_info.id = " "
+  const fact = buildPeriodIncome(account.id, "25")
+  fact.scope.authority = origin
+  fact.scope.walletId = "user:null"
+  account.account_info.reportedIncome = [fact]
+  expect(
+    accountPresentation.convertToDisplayData(account).reportedIncome,
+  ).toEqual([])
+})
+
+it.each([
+  { adapter: "fixture", authority: origin },
+  {
+    adapter: "fixture",
+    authority: "https://other.example",
+    walletId: "user:1",
+  },
+  { adapter: SITE_TYPES.NEW_API, authority: "https://other.example" },
+  { adapter: SITE_TYPES.SHELL_API, authority: "https://other.example" },
+])(
+  "无效站点地址不能匹配 $adapter 的远端收入 $authority",
+  ({ adapter, authority, walletId }) => {
+    const account = buildSiteAccount({ site_url: "invalid" })
+    account.account_info.id = "1"
+    const fact = buildPeriodIncome(account.id, "25")
+    fact.amount.source.adapter = adapter
+    fact.scope.authority = authority
+    fact.scope.walletId = walletId
+    account.account_info.reportedIncome = [fact]
+    expect(
+      accountPresentation.convertToDisplayData(account).reportedIncome,
+    ).toEqual([])
+  },
+)
+
+it.each([
+  { adapter: "fixture", authority: "https://period.example" },
+  { adapter: SITE_TYPES.NEW_API, authority: "legacy:unknown-authority" },
+])(
+  "缺少站点地址时保留 $adapter 的独立账务域或历史未知来源",
+  ({ adapter, authority }) => {
+    const account = buildSiteAccount({ site_url: "" })
+    const fact = buildPeriodIncome(account.id, "9")
+    fact.amount.source.adapter = adapter
+    fact.scope.authority = authority
+    delete fact.scope.walletId
+    account.account_info.reportedIncome = [fact]
+    expect(
+      accountPresentation.convertToDisplayData(account).todayIncome.USD,
+    ).toBe(9)
+  },
+)
+
+it("非同源协议保留独立账务域，显式远端钱包仍需匹配", () => {
+  const account = buildSiteAccount({ site_type: SITE_TYPES.NEW_API })
+  const fact = buildPeriodIncome(account.id, "9")
+  delete fact.scope.walletId
+  account.account_info.reportedIncome = [fact]
+  expect(
+    accountPresentation.convertToDisplayData(account).todayIncome.USD,
+  ).toBe(9)
+  fact.scope.walletId = `user:${account.account_info.id}`
+  expect(
+    accountPresentation.convertToDisplayData(account).reportedIncome,
+  ).toEqual([])
+  fact.scope.authority = new URL(account.site_url).origin
+  fact.scope.walletId = "user:other"
+  expect(
+    accountPresentation.convertToDisplayData(account).reportedIncome,
+  ).toEqual([])
 })

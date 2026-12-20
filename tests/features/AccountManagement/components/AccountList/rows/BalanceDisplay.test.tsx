@@ -8,6 +8,7 @@ import { ACCOUNT_USAGE_SCOPES } from "~/constants/accountUsage"
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { CURRENCIES, CURRENCY_DISPLAY_MODES } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
+import AccountBalanceSummary from "~/features/AccountManagement/components/AccountBalanceSummary"
 import BalanceDisplay from "~/features/AccountManagement/components/AccountList/rows/BalanceDisplay"
 import { NetInflowEstimateDisplay } from "~/features/AccountManagement/components/NetInflowEstimateDisplay"
 import { buildDevAllowanceStateScenarios } from "~/features/DevPanel/fixtureSiteBalances"
@@ -55,6 +56,7 @@ import {
   SCOPE_SELECTION_KINDS,
 } from "~/services/amounts/financialConstants"
 import { fetchAccountData as fetchFreeModel } from "~/services/apiService/freemodel"
+import { incomeSource } from "~/services/apiService/newApiFamily/default/incomeLogParsing"
 import { fetchAccountData as fetchSharedChat } from "~/services/apiService/sharedchat"
 import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import {
@@ -254,6 +256,60 @@ vi.mock("~/features/AccountManagement/data/AccountDataContext", () => ({
 }))
 
 describe("BalanceDisplay", () => {
+  it("重读签到收入后卡片显示正号和美元符号，顶部汇总显示币种代码", async () => {
+    const origin = "https://agentrouter.org"
+    const id = await accountMutations.addAccount(
+      buildSiteAccount({ site_url: origin, site_type: SITE_TYPES.UNKNOWN }),
+    )
+    const account = (await accountQueries.getAccountById(id))!
+    const observedAt = Date.now()
+    const window = new Date(observedAt)
+    await accountMutations.updateAccountFromCheckInSync({
+      accountId: id,
+      origin,
+      userId: account.account_info.id,
+      site_type: account.site_type,
+      expectedGeneration: account.balanceRefreshGeneration,
+      observedAt,
+      todayIncome: {
+        observedAt,
+        windowStartMs: window.setHours(0, 0, 0, 0),
+        windowEndMs: window.setHours(24, 0, 0, 0),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        sources: [
+          { ...incomeSource(1), status: "complete", contributedPageCount: 1 },
+          {
+            ...incomeSource(4),
+            status: "complete",
+            contributedPageCount: 1,
+            usdTextCount: 1,
+            usdTextSum: "25",
+          },
+        ],
+      },
+    })
+    const saved = (await accountQueries.getAccountById(id))!
+    const site = accountPresentation.convertToDisplayData(saved)
+    mockUseAccountDataContext.mockReturnValue({
+      displayData: [site],
+      isInitialLoad: false,
+      prevBalances: {},
+    })
+    render(
+      <>
+        <BalanceDisplay site={site} />
+        <AccountBalanceSummary />
+      </>,
+    )
+    expect(
+      screen.getByRole("group", { name: /account:list.header.todayIncome/ }),
+    ).toHaveTextContent(/^\+\s*\$25\.00$/u)
+    const total = screen.getByRole("region", {
+      name: "account:filteredTotals.income",
+    })
+    expect(within(total).getByText("USD 25.00", { exact: true })).toBeVisible()
+    expect(site.todayStatsAvailability.income.status).toBe("complete")
+  })
   it("reopens the persisted account profile and copies the exact model name", async () => {
     const user = userEvent.setup()
     const copy = vi.spyOn(navigator.clipboard, "writeText")

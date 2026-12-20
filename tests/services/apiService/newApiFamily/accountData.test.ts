@@ -10,6 +10,7 @@ import { SITE_TYPES } from "~/constants/siteType"
 import { accountPresentation } from "~/services/accounts/accountStorage/accountPresentation"
 import { fetchAccountDataWithCheckInStatus } from "~/services/accounts/refresh/fetchAccountData"
 import {
+  buildNewApiIncomeObservation,
   defaultAccountDataImplementation,
   fetchAccountData,
   fetchAccountQuota,
@@ -17,6 +18,7 @@ import {
   fetchTodayUsage,
 } from "~/services/apiService/newApiFamily/default/accountData"
 import * as accountDataUtils from "~/services/apiService/newApiFamily/default/accountDataUtils"
+import { incomeSource } from "~/services/apiService/newApiFamily/default/incomeLogParsing"
 import { fetchTodayUsage as fetchDoneHubTodayUsage } from "~/services/apiService/newApiFamily/variants/doneHub"
 import { ApiError } from "~/services/apiTransport/errors"
 import { getSelectedCheckInStatus } from "~/services/checkin/autoCheckin/discovery/inspection"
@@ -33,16 +35,12 @@ import { atIndex } from "~~/tests/test-utils/indexedAccess"
 import { createCheckInConfig } from "../../apiAdapters/checkInFixtures"
 
 const {
-  mockAggregateIncomeData,
   mockAggregateUsageData,
-  mockExtractAmount,
   mockFetchApiData,
   mockFetchApiPayload,
   mockGetTodayTimestampRange,
 } = vi.hoisted(() => ({
-  mockAggregateIncomeData: vi.fn(),
   mockAggregateUsageData: vi.fn(),
-  mockExtractAmount: vi.fn(),
   mockFetchApiData: vi.fn(),
   mockFetchApiPayload: vi.fn(),
   mockGetTodayTimestampRange: vi.fn(),
@@ -85,9 +83,7 @@ vi.mock(
     ...(await importOriginal<
       typeof import("~/services/apiService/newApiFamily/default/accountDataUtils")
     >()),
-    aggregateIncomeData: mockAggregateIncomeData,
     aggregateUsageData: mockAggregateUsageData,
-    extractAmount: mockExtractAmount,
     getTodayTimestampRange: mockGetTodayTimestampRange,
   }),
 )
@@ -128,9 +124,7 @@ const partial = (reason: string) => ({
 
 describe("newApiFamily accountData", () => {
   beforeEach(() => {
-    mockAggregateIncomeData.mockReset()
     mockAggregateUsageData.mockReset()
-    mockExtractAmount.mockReset()
     mockFetchApiData.mockReset()
     mockFetchApiPayload.mockReset()
     mockGetTodayTimestampRange.mockReset()
@@ -179,36 +173,6 @@ describe("newApiFamily accountData", () => {
       }
       return result
     })
-    mockAggregateIncomeData.mockImplementation(
-      (
-        items: any[],
-        exchangeRate: number,
-        conversionFactor: number,
-        initial?: any,
-      ) => {
-        const result = structuredClone(
-          initial ?? {
-            today_income: 0,
-            coverage: { validCount: 0, invalidCount: 0 },
-          },
-        )
-        for (const item of items) {
-          const value = Object.hasOwn(item, "quota")
-            ? item.quota
-            : conversionFactor *
-              (mockExtractAmount(item.content, exchangeRate)?.amount ??
-                Number.NaN)
-          if (typeof value === "number" && Number.isFinite(value)) {
-            result.today_income += value
-            result.coverage.validCount += 1
-          } else {
-            result.coverage.invalidCount += 1
-          }
-        }
-        return result
-      },
-    )
-    mockExtractAmount.mockReturnValue({ amount: 0 })
   })
 
   it("fetchAccountQuota preserves a missing native quota", async () => {
@@ -1156,69 +1120,157 @@ describe("newApiFamily accountData", () => {
     )
   })
 
-  it.each(["conversion", "native subtotal", "text subtotal"])(
-    "keeps valid CNY income partial when the %s exceeds decimal bounds",
-    async (failure) => {
-      mockExtractAmount.mockReturnValue({ amount: 7, currency: "CNY" })
-      const operands =
-        failure === "conversion"
-          ? [{ quota: `0.${"0".repeat(253)}1` }]
-          : failure === "native subtotal"
-            ? [{ quota: "9".repeat(256) }, { quota: "9".repeat(256) }]
-            : [
-                { quota: 0, content: `充值 ＄${"9".repeat(256)} 额度` },
-                { quota: 0, content: `充值 ＄${"9".repeat(256)} 额度` },
-              ]
-      mockFetchApiData
-        .mockResolvedValueOnce({
-          items: [...operands, { quota: 0, content: "充值 ¥7.00 额度" }],
-          total: operands.length + 1,
-        })
-        .mockResolvedValueOnce({ items: [], total: 0 })
-      const result = await fetchTodayIncome({ ...baseRequest, exchangeRate: 7 })
-      expect(
-        result.reportedIncome?.find(
-          (fact) => fact.asset.kind === "currency" && fact.asset.code === "CNY",
-        ),
-      ).toMatchObject({
+  it("标准额度可精确表示但换算美元越界时只保留部分人民币收入", () => {
+    // 直接使用规范小计，避免数字字面量的科学计数法在行解析时就被拒绝。
+    const quotaSum = "0." + "0".repeat(253) + "1"
+    const result = buildNewApiIncomeObservation(baseRequest, {
+      sources: [
+        {
+          ...incomeSource(1),
+          contributedPageCount: 1,
+          status: "complete",
+          quotaCount: 1,
+          quotaSum,
+        },
+        {
+          ...incomeSource(4),
+          contributedPageCount: 1,
+          status: "complete",
+          cnyTextCount: 1,
+          cnyTextSum: "7",
+        },
+      ],
+      windowStartMs: 111000,
+      windowEndMs: 223000,
+      observedAt: 222000,
+      timeZone: "UTC",
+    })
+    expect(result.reportedIncome).toMatchObject([
+      {
+        asset: { kind: "currency", code: "CNY" },
         amount: { status: "known", value: "7" },
         coverage: "partial",
+      },
+    ])
+  })
+
+  it.each(["native subtotal", "text subtotal"])(
+    "keeps valid CNY income partial when the %s exceeds decimal bounds",
+    async (failure) => {
+      const maximum = "9".repeat(256)
+      const native = failure === "native subtotal"
+      const item = native
+        ? { quota: maximum }
+        : { quota: 0, content: "充值 ＄" + maximum }
+      mockFetchApiData
+        .mockResolvedValueOnce({ items: [item], total: 1 })
+        .mockResolvedValueOnce({
+          items: [item, { quota: 0, content: "充值 ¥7.00 额度" }],
+          total: 2,
+        })
+      const result = await fetchTodayIncome({
+        ...baseRequest,
+        siteType: native ? SITE_TYPES.UNKNOWN : SITE_TYPES.NEW_API,
+        exchangeRate: 7,
       })
+      expect(result.reportedIncome).toMatchObject([
+        {
+          asset: { kind: "currency", code: "CNY" },
+          amount: { status: "known", value: "7" },
+          coverage: "partial",
+        },
+      ])
     },
   )
 
-  it("fetchTodayIncome uses the request exchange rate and parses quota fallbacks", async () => {
-    mockExtractAmount.mockReturnValueOnce({ amount: 3 })
+  it("请求汇率只换算兼容计数，原币收入保持独立", async () => {
     mockFetchApiData
-      .mockResolvedValueOnce({
-        items: [{ quota: 50 }, { content: "recharge 3 USD" }],
-        total: 2,
-      })
-      .mockResolvedValueOnce({
-        items: [{ quota: 25 }],
-        total: 1,
-      })
+      .mockResolvedValueOnce({ items: [{ content: "recharge ¥9" }], total: 1 })
+      .mockResolvedValueOnce({ items: [{ content: "recharge $3" }], total: 1 })
 
     await expect(
-      fetchTodayIncome({
-        ...baseRequest,
-        exchangeRate: 9,
-      }),
+      fetchTodayIncome({ ...baseRequest, exchangeRate: 9 }),
     ).resolves.toMatchObject({
-      today_income: 375,
+      today_income: 400,
+      reportedIncome: [
+        {
+          asset: { code: "USD" },
+          amount: { value: "3" },
+          coverage: "complete",
+        },
+        {
+          asset: { code: "CNY" },
+          amount: { value: "9" },
+          coverage: "complete",
+        },
+      ],
       todayStatsAvailability: {
         income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.LegacyUnclassified),
       },
     })
-
-    expect(mockExtractAmount).toHaveBeenCalledWith("recharge 3 USD", 9)
   })
 
+  it("原生额度字符串只进入精确事实，兼容计数使用相同行解析和币种规则", async () => {
+    mockFetchApiData
+      .mockResolvedValueOnce({
+        items: [{ quota: "17.000000000000017", content: "$99" }, { quota: 2 }],
+        total: 2,
+      })
+      .mockResolvedValueOnce({
+        items: [{ content: "￥7" }, { content: "€3" }],
+        total: 2,
+      })
+    await expect(
+      fetchTodayIncome({ ...baseRequest, siteType: SITE_TYPES.UNKNOWN }),
+    ).resolves.toMatchObject({
+      today_income: 102,
+      reportedIncome: [
+        { asset: { code: "CNY" }, amount: { value: "7" }, coverage: "partial" },
+        {
+          asset: { kind: "quota" },
+          amount: { value: "19.000000000000017" },
+          coverage: "partial",
+        },
+      ],
+    })
+  })
+
+  it.each([SITE_TYPES.NEW_API, SITE_TYPES.UNKNOWN])(
+    "%s 同一来源的非法或越界字符串额度不回退正文，也不丢弃已确认收入",
+    async (siteType) => {
+      const maximum = "9".repeat(256)
+      mockFetchApiData
+        .mockResolvedValueOnce({
+          items: [{ quota: maximum }, { quota: "1", content: "$99" }],
+          total: 2,
+        })
+        .mockResolvedValueOnce({
+          items: [{ quota: "invalid", content: "$99" }, { content: "¥7" }],
+          total: 2,
+        })
+      const result = await fetchTodayIncome({ ...baseRequest, siteType })
+      expect(result.today_income).toBe(100)
+      const cny = {
+        asset: { code: "CNY" },
+        amount: { value: "7" },
+        coverage: "partial",
+      }
+      expect(result.reportedIncome).toMatchObject(
+        siteType === SITE_TYPES.NEW_API
+          ? [cny]
+          : [
+              cny,
+              {
+                asset: { kind: "quota" },
+                amount: { value: maximum },
+                coverage: "partial",
+              },
+            ],
+      )
+    },
+  )
+
   it("aggregates zero-quota reward content across income sources and pages", async () => {
-    const { aggregateIncomeData } = await vi.importActual<
-      typeof import("~/services/apiService/newApiFamily/default/accountDataUtils")
-    >("~/services/apiService/newApiFamily/default/accountDataUtils")
-    mockAggregateIncomeData.mockImplementation(aggregateIncomeData)
     mockFetchApiData.mockImplementation(async (_request, { endpoint }) => {
       const params = new URL(endpoint, baseRequest.baseUrl).searchParams
       if (params.get("type") === String(LogType.Topup)) {
@@ -1269,10 +1321,6 @@ describe("newApiFamily accountData", () => {
   ])(
     "normalizes a %s request exchange rate before parsing zero-quota CNY income",
     async (_label, exchangeRate, expectedIncome) => {
-      const { aggregateIncomeData } = await vi.importActual<
-        typeof import("~/services/apiService/newApiFamily/default/accountDataUtils")
-      >("~/services/apiService/newApiFamily/default/accountDataUtils")
-      mockAggregateIncomeData.mockImplementation(aggregateIncomeData)
       mockFetchApiData
         .mockResolvedValueOnce({
           items: [{ quota: 0, content: "充值 ¥7.00 额度" }],
@@ -1292,10 +1340,9 @@ describe("newApiFamily accountData", () => {
   )
 
   it("fetchTodayIncome uses the default exchange rate when the request has no exchange rate", async () => {
-    mockExtractAmount.mockReturnValueOnce({ amount: 2 })
     mockFetchApiData
       .mockResolvedValueOnce({
-        items: [{ content: "recharge 2 USD" }],
+        items: [{ content: "recharge ¥7" }],
         total: 1,
       })
       .mockResolvedValueOnce({
@@ -1304,13 +1351,18 @@ describe("newApiFamily accountData", () => {
       })
 
     await expect(fetchTodayIncome(baseRequest)).resolves.toMatchObject({
-      today_income: 200,
+      today_income: 100,
+      reportedIncome: [
+        {
+          asset: { code: "CNY" },
+          amount: { value: "7" },
+          coverage: "complete",
+        },
+      ],
     })
-    expect(mockExtractAmount).toHaveBeenCalledWith("recharge 2 USD", 7)
   })
 
   it("fetchTodayIncome treats unparsable income log content as zero", async () => {
-    mockExtractAmount.mockReturnValueOnce(null)
     mockFetchApiData
       .mockResolvedValueOnce({
         items: [{ content: "unparsed income" }],
@@ -1323,6 +1375,7 @@ describe("newApiFamily accountData", () => {
 
     await expect(fetchTodayIncome(baseRequest)).resolves.toMatchObject({
       today_income: 0,
+      reportedIncome: undefined,
     })
   })
 

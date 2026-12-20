@@ -10,6 +10,13 @@ import {
 import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import { AGENT_ROUTER_ACCOUNT_LOGIN } from "~/services/accountSiteDefinitions/deployments"
 import {
+  INCOME_LOG_TYPES,
+  IncomeLogPages,
+  type IncomeLogType,
+  type IncomeSourceSummary,
+} from "~/services/apiService/newApiFamily/default/incomeLogParsing"
+import { BrowserLoginResponseError } from "~/services/browserLogin/contentResponse"
+import {
   BrowserOAuthRequestError,
   fetchBrowserOAuthRequest,
   getBrowserOAuthContentFailure,
@@ -19,6 +26,7 @@ import { createLogger } from "~/utils/core/logger"
 import { isRecord } from "~/utils/core/object"
 
 import {
+  AGENT_ROUTER_INCOME_MAX_PAGES,
   readAgentRouterFields,
   readAgentRouterModels,
 } from "./agentRouterSnapshot"
@@ -32,6 +40,7 @@ const AGENT_ROUTER_OAUTH_REQUESTS = {
   state: { path: "/api/oauth/state?mode=login", mutationRisk: true },
   self: { path: "/api/user/self", mutationRisk: false },
   models: { path: "/api/user/models", mutationRisk: false },
+  income: { path: "/api/log/self", mutationRisk: false },
 } as const
 
 type SendResponse = (response: unknown) => void
@@ -73,13 +82,19 @@ async function fetchAgentRouterOAuthData(
     userId,
     requestId,
     timeoutMs,
-  }: { userId?: string; requestId?: string; timeoutMs?: number } = {},
+    query,
+  }: {
+    userId?: string
+    requestId?: string
+    timeoutMs?: number
+    query?: URLSearchParams
+  } = {},
 ): Promise<unknown> {
   const { path, mutationRisk } = AGENT_ROUTER_OAUTH_REQUESTS[step]
   let response: Response | undefined
   try {
     response = await fetchBrowserOAuthRequest(
-      path,
+      query ? `${path}?${query}` : path,
       {
         method: "GET",
         headers: {
@@ -91,6 +106,7 @@ async function fetchAgentRouterOAuthData(
       },
       { mutationRisk, timeoutMs },
     )
+    if (step === "income") checkIncomeAccess(response.status)
     const payload: unknown = await response.json().catch(() => null)
     if (!isApiEnvelope(payload))
       throw BrowserOAuthRequestError.fromMutationRisk(mutationRisk)
@@ -110,7 +126,123 @@ async function fetchAgentRouterOAuthData(
   }
 }
 
-/** 只允许目标页面上的两种固定读取操作。 */
+class IncomeAccessDenied extends BrowserOAuthRequestError {}
+
+/** 拒绝访问时终止整个收入请求，避免探测另一类日志。 */
+function checkIncomeAccess(status: number) {
+  if (status === 401 || status === 403)
+    throw new IncomeAccessDenied(
+      BROWSER_OAUTH_REQUEST_FAILURE_REASONS.RequestFailed,
+    )
+}
+
+const INCOME_PAGE_SIZE = 100
+const requestFailed = {
+  success: false,
+  reason: BROWSER_OAUTH_REQUEST_FAILURE_REASONS.RequestFailed,
+}
+const identityMismatch = {
+  success: false,
+  reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.IdentityMismatch,
+}
+
+/** 请求参数不允许字符串转换或小数截断。 */
+function timestamp(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+}
+
+interface IncomeRequest {
+  origin: string
+  userId: string
+  startTimestamp: number
+  endTimestamp: number
+  deadline: number
+}
+
+/** 所有来源共用分页截止时间，超时后只保留已核对的部分结果。 */
+async function readIncomeSource(
+  request: IncomeRequest,
+  logType: IncomeLogType,
+) {
+  const { userId, startTimestamp, endTimestamp } = request
+  const pages = new IncomeLogPages(logType, {
+    startTimestamp,
+    endTimestamp,
+    matchesUser: (value) => normalizeAccountIdentity(value) === userId,
+  })
+  for (let page = 1; page <= AGENT_ROUTER_INCOME_MAX_PAGES; page++) {
+    if (location.origin !== request.origin) return "identity_mismatch"
+    const remaining = request.deadline - Date.now()
+    if (remaining < 500) break
+    const query = new URLSearchParams({
+      p: String(page),
+      page_size: String(INCOME_PAGE_SIZE),
+      type: String(logType),
+      token_name: "",
+      model_name: "",
+      group: "",
+      start_timestamp: String(startTimestamp),
+      end_timestamp: String(endTimestamp),
+    })
+    try {
+      const payload = await fetchAgentRouterOAuthData("income", {
+        userId,
+        query,
+        timeoutMs: Math.min(4000, remaining),
+      })
+      const next = pages.accept(payload, page, INCOME_PAGE_SIZE)
+      if (next === "identity_mismatch") return next
+      if (next === "stop") return pages.summary
+    } catch (error) {
+      if (
+        error instanceof IncomeAccessDenied ||
+        error instanceof BrowserLoginResponseError
+      )
+        throw error
+      return pages.summary
+    }
+  }
+  pages.summary.pageLimitReached = true
+  pages.summary.status = "partial"
+  return pages.summary
+}
+
+/** 只允许固定的两类日志，在返回汇总前再次核对会话身份。 */
+async function readIncome(
+  request: Record<string, unknown>,
+  origin: string,
+  userId: string,
+) {
+  const { startTimestamp, endTimestamp } = request
+  if (
+    !timestamp(startTimestamp) ||
+    !timestamp(endTimestamp) ||
+    startTimestamp > endTimestamp ||
+    endTimestamp - startTimestamp > 172_800
+  )
+    return requestFailed
+  const target = {
+    origin,
+    userId,
+    startTimestamp,
+    endTimestamp,
+    deadline: Date.now() + 9000,
+  }
+  const sources: IncomeSourceSummary[] = []
+  for (const logType of INCOME_LOG_TYPES) {
+    const result = await readIncomeSource(target, logType)
+    if (result === "identity_mismatch") return identityMismatch
+    sources.push(result)
+  }
+  if (
+    location.origin !== origin ||
+    !sources.some((source) => source.contributedPageCount > 0)
+  )
+    return requestFailed
+  return readVerifiedSnapshot("income", origin, userId, { sources })
+}
+
+/** 只允许目标页面上的固定读取操作。 */
 export function handleReadAgentRouterAccountSnapshot(
   request: Record<string, unknown>,
   sendResponse: SendResponse,
@@ -122,21 +254,23 @@ export function handleReadAgentRouterAccountSnapshot(
       !isAgentRouterOrigin() ||
       location.origin !== origin ||
       !userId ||
-      (part !== "self" && part !== "models")
+      (part !== "self" && part !== "models" && part !== "income")
     )
       return {
         success: false,
         reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.UnexpectedOrigin,
       }
+    if (part === "income") return readIncome(request, origin, userId)
     return readVerifiedSnapshot(part, origin, userId)
   })
 }
 
-/** 模型响应不携带身份，所以在返回模型前再次读取 self。 */
+/** 模型和收入均需在读取后再次核对会话身份。 */
 async function readVerifiedSnapshot(
-  part: "self" | "models",
+  part: "self" | "models" | "income",
   origin: string,
   userId: string,
+  income?: { sources: IncomeSourceSummary[] },
 ) {
   let models: string[] | undefined
   if (part === "models") {
@@ -151,23 +285,32 @@ async function readVerifiedSnapshot(
   }
   const self = await fetchAgentRouterOAuthData("self", {
     userId,
-    timeoutMs: models ? 3000 : 7000,
+    timeoutMs: part === "self" ? 7000 : 3000,
   })
-  if (
-    location.origin !== origin ||
-    !isRecord(self) ||
-    normalizeAccountIdentity(self.id) !== userId
-  )
-    return {
-      success: false,
-      reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.IdentityMismatch,
-    }
+  if (!verifiedSelf(self, origin, userId)) return identityMismatch
   return {
     success: true,
     origin,
     userId,
-    ...(models ? { models } : readAgentRouterFields(self)),
+    ...(income
+      ? { income }
+      : models
+        ? { models }
+        : readAgentRouterFields(self)),
   }
+}
+
+/** 同时核对页面源和服务端用户，拒绝读取期间切换的会话。 */
+function verifiedSelf(
+  self: unknown,
+  origin: string,
+  userId: string,
+): self is Record<string, unknown> {
+  return (
+    location.origin === origin &&
+    isRecord(self) &&
+    normalizeAccountIdentity(self.id) === userId
+  )
 }
 
 /**

@@ -18,6 +18,7 @@ import {
   accountBalanceScope,
   accountReportingScope as createAccountReportingScope,
 } from "~/services/accounts/balanceSnapshot"
+import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import {
   balancePosition,
   observeAmount,
@@ -36,15 +37,21 @@ import {
 import type { FinancialIncomeFact } from "~/services/amounts/income"
 import { collectAccountData } from "~/services/apiService/newApiFamily/default/accountDataCollection"
 import {
-  aggregateIncomeData,
   aggregateUsageData,
   getTodayTimestampRange,
-  matchIncomeLogAmount,
-  type AggregatedIncomeData,
   type AggregatedUsageData,
   type MetricAggregationCoverage,
   type TodayTimestampRange,
 } from "~/services/apiService/newApiFamily/default/accountDataUtils"
+import {
+  addIncomeRow,
+  INCOME_LOG_TYPES,
+  IncomeLogPages,
+  incomeSource,
+  parseIncomeLogRow,
+  type IncomeLogType,
+  type IncomeSourceSummary,
+} from "~/services/apiService/newApiFamily/default/incomeLogParsing"
 import { isQulinkBaseUrl } from "~/services/apiService/newApiFamily/dialect"
 import { NEW_API_FINANCIAL_CONTRACT_VERSIONS } from "~/services/apiService/newApiFamily/financialContractVersions"
 import { newApiFinancialAmount } from "~/services/apiService/newApiFamily/quotaAsset"
@@ -68,6 +75,7 @@ import {
   type AccountTodayMetricAvailability,
 } from "~/types"
 import { createLogger } from "~/utils/core/logger"
+import { isRecord } from "~/utils/core/object"
 
 const logger = createLogger("NewApiFamilyAccountData")
 const NEW_API_FINANCIAL_ADAPTER = "new-api-family"
@@ -292,18 +300,28 @@ function replacedWalletSources(source: EvidenceRef, agentRouter: boolean) {
   ]
 }
 
+type FinancialRequest = Pick<
+  ApiServiceAccountRequest,
+  "accountId" | "siteType" | "baseUrl"
+>
+
+/** 只对已知 AgentRouter 部署补足未识别的资产协议。 */
+function financialSiteType(request: FinancialRequest) {
+  if (request.siteType && request.siteType !== SITE_TYPES.UNKNOWN)
+    return request.siteType
+  return isAgentRouterLoginUrl(request.baseUrl)
+    ? SITE_TYPES.NEW_API
+    : request.siteType
+}
+
 /** 常规刷新与签到共用同一钱包来源，防止站点识别后重复计入余额。 */
 export function buildNewApiBalanceObservation(
-  request: Pick<ApiServiceAccountRequest, "accountId" | "siteType" | "baseUrl">,
+  request: FinancialRequest,
   value: unknown,
   observedAt: number,
 ) {
   const agentRouter = isAgentRouterLoginUrl(request.baseUrl)
-  const siteType =
-    agentRouter &&
-    (!request.siteType || request.siteType === SITE_TYPES.UNKNOWN)
-      ? SITE_TYPES.NEW_API
-      : request.siteType
+  const siteType = financialSiteType(request)
   const adapter = siteType ?? NEW_API_FINANCIAL_ADAPTER
   const nativeAmount = newApiFinancialAmount(value, request.baseUrl, siteType)
   const scope = accountBalanceScope(request)
@@ -410,6 +428,30 @@ const buildTodayLogQueryParams = (
   return searchParams
 }
 
+/** 常规刷新沿用各站点的分页参数和凭据恢复策略。 */
+function fetchLogPage(
+  request: ApiServiceRequest,
+  logType: LogType,
+  timestampRange: TodayTimestampRange,
+  currentPage: number,
+  resolvedQueryConfig: ReturnType<typeof resolveTodayLogQueryConfig>,
+) {
+  const params = buildTodayLogQueryParams(
+    logType,
+    timestampRange,
+    {
+      page: currentPage + resolvedQueryConfig.pageIndexOffset,
+      pageSize: REQUEST_CONFIG.DEFAULT_PAGE_SIZE,
+    },
+    resolvedQueryConfig,
+  )
+
+  return newApiFamilyRequests.data<unknown>(request, {
+    endpoint: `${resolvedQueryConfig.endpoint}?${params.toString()}`,
+    credentialRecovery: ACCOUNT_CREDENTIAL_RECOVERY_OPERATIONS.Read,
+  })
+}
+
 /**
  * Fetch paginated logs and aggregate results for the current day.
  * @param request ApiServiceRequest.
@@ -487,21 +529,13 @@ const fetchPaginatedLogs = async <T>(
     try {
       let currentPage = 1
       while (currentPage <= REQUEST_CONFIG.MAX_PAGES) {
-        const params = buildTodayLogQueryParams(
+        const logData = await fetchLogPage(
+          request,
           logType,
           timestampRange,
-          {
-            page: currentPage + resolvedQueryConfig.pageIndexOffset,
-            pageSize: REQUEST_CONFIG.DEFAULT_PAGE_SIZE,
-          },
+          currentPage,
           resolvedQueryConfig,
         )
-
-        const logData = await newApiFamilyRequests.data<unknown>(request, {
-          endpoint: `${resolvedQueryConfig.endpoint}?${params.toString()}`,
-          credentialRecovery: ACCOUNT_CREDENTIAL_RECOVERY_OPERATIONS.Read,
-        })
-
         const normalizedLogData = normalizeLogResponse(logData)
         if (!normalizedLogData.valid) {
           invalidSourceCount += 1
@@ -776,192 +810,345 @@ export async function fetchTodayIncome(
   }
 
   if (isQulinkBaseUrl(request.baseUrl)) return fetchPointsIncome(request)
-  const exchangeRate =
-    typeof request.exchangeRate === "number" &&
-    Number.isFinite(request.exchangeRate) &&
-    request.exchangeRate > 0
-      ? request.exchangeRate
-      : DEFAULT_USD_TO_CNY_RATE
-  const incomeCoverageBySource = new Map<LogType, MetricAggregationCoverage>()
-  const nativeIncomeValues: string[] = []
-  const textIncomeValues = { USD: [] as string[], CNY: [] as string[] }
-  let nativeIncomeInvalidCount = 0
-  const incomeAggregator = (
-    accumulator: AggregatedIncomeData,
-    items: readonly unknown[],
-    logType: LogType,
-  ) => {
-    for (const item of items) {
-      const row =
-        item && typeof item === "object" && !Array.isArray(item)
-          ? (item as Record<string, unknown>)
-          : undefined
-      const quota = parseDecimal(row?.quota)
-      const textAmount =
-        (quota === undefined || quota === "0") &&
-        typeof row?.content === "string"
-          ? matchIncomeLogAmount(row.content)
-          : null
-      if (textAmount) {
-        const symbol = textAmount.currencySymbol.normalize("NFKC")
-        const currency =
-          symbol === "$"
-            ? CURRENCIES.USD
-            : symbol === "¥"
-              ? CURRENCIES.CNY
-              : undefined
-        const value = parseDecimal(textAmount.rawAmount)
-        if (currency && value !== undefined)
-          textIncomeValues[currency].push(value)
-        else nativeIncomeInvalidCount += 1
-      } else if (quota !== undefined) nativeIncomeValues.push(quota)
-      else nativeIncomeInvalidCount += 1
-    }
-    const next = aggregateIncomeData(
-      items,
-      exchangeRate,
-      QUOTA_PER_USD,
-      accumulator,
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const sources: IncomeSource[] = []
+  const fetchSource = isAgentRouterLoginUrl(request.baseUrl)
+    ? fetchAgentRouterIncomeSource
+    : fetchCompatibleIncomeSource
+  for (const logType of INCOME_LOG_TYPES) {
+    const result = await fetchSource(
+      request,
+      logType,
+      timestampRange,
+      queryConfig,
     )
-    const sourceCoverage = incomeCoverageBySource.get(logType) ?? {
-      validCount: 0,
-      invalidCount: 0,
-    }
-    sourceCoverage.validCount +=
-      next.coverage.validCount - accumulator.coverage.validCount
-    sourceCoverage.invalidCount +=
-      next.coverage.invalidCount - accumulator.coverage.invalidCount
-    incomeCoverageBySource.set(logType, sourceCoverage)
-    return next
+    if (!result)
+      return {
+        today_income: 0,
+        todayStatsAvailability: {
+          income: unavailableAvailability(
+            ACCOUNT_TODAY_METRIC_REASONS.InvalidPayload,
+          ),
+        },
+      }
+    sources.push(result)
   }
+  return buildNewApiIncomeObservation(
+    { ...request, userId: request.auth.userId },
+    {
+      sources,
+      windowStartMs: timestampRange.start * 1000,
+      windowEndMs: (timestampRange.end + 1) * 1000,
+      timeZone,
+      observedAt: Date.now(),
+    },
+    queryConfig?.endpoint,
+  )
+}
 
+/** 沿用账号汇率，缺失或不可用时才采用产品默认值。 */
+function incomeRate(rate: number | undefined) {
+  return rate !== undefined && Number.isFinite(rate) && rate > 0
+    ? rate
+    : DEFAULT_USD_TO_CNY_RATE
+}
+
+/** 未确认美元协议的普通站点保留独立原生额度，不能把高精度文本转成浮点计数。 */
+function usesNativeIncomeQuota(request: FinancialRequest) {
+  const type = financialSiteType(request)
+  return !type || type === SITE_TYPES.UNKNOWN
+}
+
+/** 仅普通站点的原生字符串额度留在本地，不纳入浮点兼容计数或 IPC。 */
+type IncomeSource = IncomeSourceSummary & { nativeQuotaText?: string }
+
+/** 解析一次，只有原生协议可把字符串额度作为精确观测，绝不回退正文。 */
+function addRefreshIncomeRow(
+  source: IncomeSource,
+  item: unknown,
+  nativeQuota: boolean,
+) {
+  const row = parseIncomeLogRow(item)
+  if (
+    nativeQuota &&
+    row.kind === "invalid" &&
+    isRecord(item) &&
+    typeof item.quota === "string"
+  ) {
+    const value = parseDecimal(item.quota)
+    if (value !== undefined) {
+      try {
+        source.nativeQuotaText = sumDecimals([
+          source.nativeQuotaText ?? "0",
+          value,
+        ])
+        return
+      } catch {
+        // 与其他额度行一致，保留已接受的小计并将本行标为无效。
+      }
+    }
+  }
+  addIncomeRow(source, row)
+}
+
+/** 常规 AgentRouter 刷新也要验证每页的归属和总数，避免随后刷新覆盖已确认的签到收入。 */
+async function fetchAgentRouterIncomeSource(
+  request: ApiServiceAccountRequest,
+  logType: IncomeLogType,
+  range: TodayTimestampRange,
+  config?: TodayLogQueryConfig,
+) {
+  const userId = normalizeAccountIdentity(request.auth.userId)
+  const pages = new IncomeLogPages(logType, {
+    startTimestamp: range.start,
+    endTimestamp: range.end,
+    matchesUser: (value) =>
+      userId !== null && normalizeAccountIdentity(value) === userId,
+  })
+  const query = resolveTodayLogQueryConfig(config)
+  for (let page = 1; page <= REQUEST_CONFIG.MAX_PAGES; page++) {
+    let payload: unknown
+    try {
+      payload = await fetchLogPage(request, logType, range, page, query)
+    } catch {
+      break
+    }
+    const next = pages.accept(payload, page, REQUEST_CONFIG.DEFAULT_PAGE_SIZE)
+    if (next === "identity_mismatch") return
+    if (next === "stop") break
+    if (page === REQUEST_CONFIG.MAX_PAGES) pages.summary.pageLimitReached = true
+  }
+  return pages.summary
+}
+
+/** 独立记录每种日志的分页完成度，某个来源失败不丢弃另一个来源。 */
+async function fetchCompatibleIncomeSource(
+  request: ApiServiceAccountRequest,
+  logType: IncomeLogType,
+  range: TodayTimestampRange,
+  config?: TodayLogQueryConfig,
+) {
+  const nativeQuota = usesNativeIncomeQuota(request)
   const result = await fetchPaginatedLogs(
     request,
-    [LogType.Topup, LogType.System],
-    incomeAggregator,
-    aggregateIncomeData([], exchangeRate, QUOTA_PER_USD),
-    timestampRange,
-    (error, logType) => {
-      const typeName = logType === LogType.Topup ? "充值" : "签到"
-      logger.warn("获取记录失败", { typeName, error })
+    [logType],
+    (source, items) => {
+      for (const item of items) addRefreshIncomeRow(source, item, nativeQuota)
+      return source
     },
-    queryConfig,
+    incomeSource(logType),
+    range,
+    undefined,
+    config,
   )
+  const source = result.value
+  source.contributedPageCount = result.contributedPageCount
+  source.pageLimitReached = result.pageLimitReached
+  if (!result.contributedPageCount)
+    source.status = result.invalidSourceCount ? "invalid" : "failed"
+  else
+    source.status =
+      result.successfulSourceCount &&
+      !result.pageLimitReached &&
+      !source.invalidRowCount
+        ? "complete"
+        : "partial"
+  return source
+}
 
-  const incomeAvailability = classifyMetricCollection(result, {
-    ...result.value.coverage,
-    completeSourceCount: [...incomeCoverageBySource.values()].filter(
-      ({ invalidCount }) => invalidCount === 0,
-    ).length,
-  })
-  const nativeCollection = classifyPaginatedCollection(result)
-  const nativeComplete =
-    nativeIncomeInvalidCount === 0 &&
-    nativeCollection.status === ACCOUNT_TODAY_METRIC_STATUSES.Complete
-  let nativeIncome: string | undefined
-  try {
-    nativeIncome =
-      nativeIncomeValues.length ||
-      (nativeComplete &&
-        !textIncomeValues.USD.length &&
-        !textIncomeValues.CNY.length)
-        ? sumDecimals(nativeIncomeValues)
-        : undefined
-  } catch {
-    nativeIncome = undefined
-    nativeIncomeInvalidCount += 1
-  }
-  const observedAt = Date.now()
-  const creditedAmount = newApiFinancialAmount(
-    nativeIncome,
-    request.baseUrl,
-    request.siteType,
+type IncomeRequest = FinancialRequest & {
+  exchangeRate?: number
+  userId?: number | string
+}
+interface IncomeReading {
+  sources: readonly IncomeSource[]
+  windowStartMs: number
+  windowEndMs: number
+  timeZone: string
+  observedAt: number
+}
+
+/** 每个请求的日志类型都要有完整的分页结果。 */
+function hasCompleteIncomeSources(sources: readonly IncomeSource[]) {
+  return INCOME_LOG_TYPES.every((logType) =>
+    sources.some(
+      (source) => source.logType === logType && source.status === "complete",
+    ),
   )
-  const quotaInUsd = creditedAmount.asset.kind === ASSET_KINDS.Currency
-  if (nativeIncome !== undefined && creditedAmount.value === undefined)
-    nativeIncomeInvalidCount += 1
-  const totals = ([CURRENCIES.USD, CURRENCIES.CNY] as const).map((code) => {
-    const values = textIncomeValues[code]
-    const quota =
-      code === CURRENCIES.USD && quotaInUsd ? creditedAmount.value : undefined
-    const inputs = [
-      ...(quota === undefined ? [] : ["quota"]),
-      ...(values.length ? ["content"] : []),
-    ]
-    return {
-      asset: { kind: ASSET_KINDS.Currency, code },
-      values: quota === undefined ? values : [quota, ...values],
-      inputs,
-      amountInputs:
-        quota === undefined ? undefined : creditedAmount.amountInputs,
+}
+
+/** 仅所有来源均完整且确实无记录时，才生成明确的零额度。 */
+function incomeTotals(sources: readonly IncomeSource[]) {
+  const valid = sources.filter(
+    (source) => source.status === "complete" || source.status === "partial",
+  )
+  let exact = hasCompleteIncomeSources(sources)
+  /** 分币种处理十进制溢出，保留仍可用的其他资产。 */
+  function total(values: string[]) {
+    if (!values.length) return
+    try {
+      return sumDecimals(values)
+    } catch {
+      exact = false
+      return undefined
     }
-  })
-  const incomeAmounts = [
-    ...totals,
-    ...(quotaInUsd || creditedAmount.value === undefined
-      ? []
-      : [
-          {
-            asset: creditedAmount.asset,
-            values: [creditedAmount.value],
-            inputs: ["quota"],
-            amountInputs: creditedAmount.amountInputs,
-          },
-        ]),
-  ]
-    .filter(({ values }) => values.length)
-    .flatMap((total) => {
-      try {
-        return [{ ...total, value: sumDecimals(total.values) }]
-      } catch {
-        nativeIncomeInvalidCount += 1
-        return []
-      }
-    })
-  const coverage =
-    nativeComplete && nativeIncomeInvalidCount === 0
-      ? FINANCIAL_COVERAGE.Complete
-      : FINANCIAL_COVERAGE.Partial
+  }
+  /** 保留显式零值与没有金额记录的区别。 */
+  function subtotals(key: "quota" | "usdText" | "cnyText") {
+    return valid
+      .filter((source) => source[`${key}Count`])
+      .map((source) => source[`${key}Sum`])
+  }
+  const usd = total(subtotals("usdText"))
+  const cny = total(subtotals("cnyText"))
+  const numeric = subtotals("quota")
+  const numericQuota = total(numeric)
+  const native = valid.flatMap((source) => source.nativeQuotaText ?? [])
+  const quota = native.length ? total([...numeric, ...native]) : numericQuota
+  const empty = exact && [usd, cny, quota].every((value) => value === undefined)
+  return { usd, cny, numericQuota, quota: empty ? "0" : quota, complete: exact }
+}
+
+type IncomeAmount = {
+  asset: FinancialIncomeFact["asset"]
+  value: string
+  inputs: string[]
+  amountInputs?: ReturnType<typeof newApiFinancialAmount>["amountInputs"]
+}
+
+/** 只有已确认按美元计价的额度能和美元正文合并。 */
+function usdIncomeAmount(
+  credited: ReturnType<typeof newApiFinancialAmount>,
+  text: string | undefined,
+): IncomeAmount | undefined {
+  const quota =
+    credited.asset.kind === ASSET_KINDS.Currency ? credited.value : undefined
+  if (quota === undefined && text === undefined) return
   return {
-    reportedIncome: incomeAmounts.length
-      ? incomeAmounts.map((total): FinancialIncomeFact => ({
-          asset: total.asset,
-          scope: accountReportingScope(request),
-          amount: observeAmount(
-            total.value,
-            {
-              adapter: request.siteType ?? NEW_API_FINANCIAL_ADAPTER,
-              operation: `${queryConfig?.endpoint ?? DEFAULT_TODAY_LOG_QUERY_CONFIG.endpoint}:credited-quota`,
-              contractVersion: creditedAmount.contractVersion,
-              kind: EVIDENCE_KINDS.Derived,
-              amountInputs: total.amountInputs,
-              inputs: [
-                `type=${LogType.Topup}`,
-                `type=${LogType.System}`,
-                ...total.inputs,
-              ],
-            },
-            observedAt,
-          ),
-          window: {
-            start: timestampRange.start * 1000,
-            end: (timestampRange.end + 1) * 1000,
-            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          },
-          classification: INCOME_CLASSIFICATIONS.Unclassified,
-          cumulative: true,
-          coverage,
-        }))
-      : undefined,
-    today_income: result.value.today_income,
-    todayStatsAvailability: {
-      income:
-        incomeAvailability.status === ACCOUNT_TODAY_METRIC_STATUSES.Unavailable
-          ? incomeAvailability
-          : unavailableAvailability(
-              ACCOUNT_TODAY_METRIC_REASONS.LegacyUnclassified,
-            ),
+    asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+    value: sumDecimals([quota ?? "0", text ?? "0"]),
+    inputs: [
+      ...(quota === undefined ? [] : ["quota"]),
+      ...(text === undefined ? [] : ["content"]),
+    ],
+    amountInputs: quota === undefined ? undefined : credited.amountInputs,
+  }
+}
+
+/** 保留原币种和取值依据，汇率只影响兼容计数。 */
+function incomeAmounts(
+  request: IncomeRequest,
+  totals: ReturnType<typeof incomeTotals>,
+) {
+  const credited = newApiFinancialAmount(
+    totals.quota,
+    request.baseUrl,
+    financialSiteType(request),
+  )
+  const amounts: IncomeAmount[] = []
+  let complete =
+    totals.complete &&
+    (totals.quota === undefined || credited.value !== undefined)
+  try {
+    const usd = usdIncomeAmount(credited, totals.usd)
+    if (usd) amounts.push(usd)
+  } catch {
+    // 美元合计越界时，其他独立币种仍可作为部分观测保留。
+    complete = false
+  }
+  if (totals.cny !== undefined)
+    amounts.push({
+      asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.CNY },
+      value: totals.cny,
+      inputs: ["content"],
+    })
+  if (
+    credited.asset.kind !== ASSET_KINDS.Currency &&
+    credited.value !== undefined
+  )
+    amounts.push({
+      asset: credited.asset,
+      value: credited.value,
+      inputs: ["quota"],
+      amountInputs: credited.amountInputs,
+    })
+  return { amounts, complete, contractVersion: credited.contractVersion }
+}
+
+/** 未分类收入由事实投影显示，旧计数不能被视为独立的完整收入。 */
+function incomeAvailability(sources: readonly IncomeSource[]) {
+  const usable = sources.some(
+    (source) =>
+      source.status === "complete" ||
+      source.nativeQuotaText !== undefined ||
+      source.quotaCount + source.usdTextCount + source.cnyTextCount > 0,
+  )
+  if (usable)
+    return unavailableAvailability(
+      ACCOUNT_TODAY_METRIC_REASONS.LegacyUnclassified,
+    )
+  return unavailableAvailability(
+    sources.some(
+      (source) => source.status === "invalid" || source.invalidRowCount,
+    )
+      ? ACCOUNT_TODAY_METRIC_REASONS.InvalidPayload
+      : ACCOUNT_TODAY_METRIC_REASONS.RequestFailed,
+  )
+}
+
+/** 只消费已冻结的窗口和时间，避免写锁等待改变收入归属日。 */
+export function buildNewApiIncomeObservation(
+  request: IncomeRequest,
+  reading: IncomeReading,
+  endpoint = DEFAULT_TODAY_LOG_QUERY_CONFIG.endpoint,
+): TodayIncomeDataWithAvailability & Pick<AccountData, "reportedIncome"> {
+  const totals = incomeTotals(reading.sources)
+  const { amounts, complete, contractVersion } = incomeAmounts(request, totals)
+  const userId = normalizeAccountIdentity(request.userId)
+  const scope = createAccountReportingScope(
+    request,
+    userId ? { walletId: `user:${userId}` } : {},
+  )
+  const adapter = financialSiteType(request) ?? NEW_API_FINANCIAL_ADAPTER
+  const reportedIncome = amounts.map((total): FinancialIncomeFact => ({
+    asset: total.asset,
+    scope,
+    amount: observeAmount(
+      total.value,
+      {
+        adapter,
+        operation: `${endpoint}:credited-quota`,
+        contractVersion,
+        kind: EVIDENCE_KINDS.Derived,
+        amountInputs: total.amountInputs,
+        inputs: [
+          `type=${LogType.Topup}`,
+          `type=${LogType.System}`,
+          ...total.inputs,
+        ],
+      },
+      reading.observedAt,
+    ),
+    window: {
+      start: reading.windowStartMs,
+      end: reading.windowEndMs,
+      timeZone: reading.timeZone,
     },
+    classification: INCOME_CLASSIFICATIONS.Unclassified,
+    cumulative: true,
+    coverage: complete
+      ? FINANCIAL_COVERAGE.Complete
+      : FINANCIAL_COVERAGE.Partial,
+  }))
+  const todayIncome =
+    Number(totals.numericQuota ?? 0) +
+    QUOTA_PER_USD *
+      (Number(totals.usd ?? 0) +
+        Number(totals.cny ?? 0) / incomeRate(request.exchangeRate))
+  return {
+    reportedIncome: reportedIncome.length ? reportedIncome : undefined,
+    today_income: todayIncome,
+    todayStatsAvailability: { income: incomeAvailability(reading.sources) },
   }
 }
 

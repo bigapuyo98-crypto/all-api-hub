@@ -37,6 +37,7 @@ import {
 } from "~/services/apiService/agentrouter/status"
 import {
   readAgentRouterFields,
+  readAgentRouterIncomeSnapshot,
   readAgentRouterModels,
 } from "~/services/apiService/newApiFamily/oauth/agentRouterSnapshot"
 import { newApiFinancialAmount } from "~/services/apiService/newApiFamily/quotaAsset"
@@ -50,6 +51,7 @@ import {
   AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS,
   createTerminalFailureResult,
 } from "~/services/checkin/autoCheckin/providers/shared"
+import { userPreferences } from "~/services/preferences/userPreferences"
 import type { SiteAccount } from "~/types"
 import { AuthTypeEnum } from "~/types/auth"
 import {
@@ -69,6 +71,7 @@ import type {
 import type { AutoCheckinProviderOutcome } from "./types"
 
 interface Dependencies {
+  shouldSyncTodayIncome(): Promise<boolean>
   readAccountBaseline(id: string): Promise<SiteAccount | null>
   saveSnapshot(snapshot: CheckInAccountSync): Promise<unknown>
   loginAccount: typeof loginAccount
@@ -96,8 +99,9 @@ function confirmedCheckIn(account: SiteAccount) {
 /** 消息回复是跨上下文输入，必须复核站点和远端用户。 */
 async function readSnapshotPart(
   session: AccountAuthenticatedSession,
-  part: "self" | "models",
+  part: "self" | "models" | "income",
   target: { origin: string; userId: string },
+  bounds?: { startTimestamp: number; endTimestamp: number },
 ) {
   const raw = await runAbortableTask(
     () =>
@@ -105,13 +109,14 @@ async function readSnapshotPart(
         RuntimeActionIds.ContentReadAgentRouterAccountSnapshot,
         {
           part,
+          ...bounds,
           expectedOrigin: target.origin,
           expectedUserId: target.userId,
         },
       ),
     {
       signals: [session.abortSignal],
-      timeoutMs: part === "self" ? 8000 : 9000,
+      timeoutMs: { self: 8000, models: 9000, income: 13_000 }[part],
     },
   ).catch(() => undefined)
   return isRecord(raw) &&
@@ -122,11 +127,47 @@ async function readSnapshotPart(
     : undefined
 }
 
+/** 以本地日历计算下一次午夜，覆盖夏令时切换日。 */
+function checkInDay(confirmedAt: number) {
+  const day = new Date(confirmedAt)
+  const windowStartMs = day.setHours(0, 0, 0, 0)
+  const windowEndMs = day.setHours(24, 0, 0, 0)
+  return {
+    windowStartMs,
+    windowEndMs,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  }
+}
+
+/** 先核对收支偏好，再在原会话中读取确认日的汇总。 */
+async function readOptionalIncome(
+  deps: Dependencies,
+  session: AccountAuthenticatedSession,
+  target: { origin: string; userId: string },
+  day: ReturnType<typeof checkInDay>,
+) {
+  try {
+    if (!(await deps.shouldSyncTodayIncome())) return
+    const response = await readSnapshotPart(session, "income", target, {
+      startTimestamp: day.windowStartMs / 1000,
+      endTimestamp: day.windowEndMs / 1000 - 1,
+    })
+    const observedAt = Date.now()
+    const income = readAgentRouterIncomeSnapshot(response?.income)
+    if (income) return { ...income, ...day, observedAt }
+  } catch {
+    // 收入是独立的可选观测，失败不影响已验证的资料和签到回执。
+    return undefined
+  }
+}
+
 /** 仅身份校验成功时不更新资料时间，零值和空模型列表仍是有效观测。 */
 async function readAccountSnapshot(
   session: AccountAuthenticatedSession,
   target: { origin: string; userId: string },
   baseline: SiteAccount,
+  deps: Dependencies,
+  day: ReturnType<typeof checkInDay>,
 ): Promise<CheckInAccountSync | undefined> {
   const reply = await readSnapshotPart(session, "self", target)
   if (!reply) return
@@ -134,7 +175,9 @@ async function readAccountSnapshot(
   const observedAt = Date.now()
   const models = await readSnapshotPart(session, "models", target)
   const availableModels = readAgentRouterModels(models?.models)
+  const todayIncome = await readOptionalIncome(deps, session, target, day)
   if (
+    !todayIncome &&
     availableModels === undefined &&
     Object.values(fields).every((value) => value === undefined)
   )
@@ -155,6 +198,7 @@ async function readAccountSnapshot(
     lifetimeRequestCount: fields.request_count,
     userGroup: fields.group,
     availableModels,
+    todayIncome,
   }
 }
 
@@ -171,6 +215,7 @@ function prepareSync(deps: Dependencies, account: SiteAccount, userId: string) {
     async observe(session: AccountAuthenticatedSession, result: VerifiedLogin) {
       if (!matchesConfirmation(result, userId)) return
       confirmed = confirmedCheckIn(account)
+      const day = checkInDay(confirmed.confirmation.observedAt)
       const baseline = await deps.readAccountBaseline(account.id)
       if (
         !baseline ||
@@ -178,7 +223,7 @@ function prepareSync(deps: Dependencies, account: SiteAccount, userId: string) {
         !isSameRemoteAccountEndpoint(baseline, target)
       )
         return
-      snapshot = await readAccountSnapshot(session, target, baseline)
+      snapshot = await readAccountSnapshot(session, target, baseline, deps, day)
     },
     async finish() {
       const outcome = confirmed ?? confirmedCheckIn(account)
@@ -357,6 +402,14 @@ export function createAgentRouterProvider(
 }
 
 export const agentRouterProvider = createAgentRouterProvider({
+  async shouldSyncTodayIncome() {
+    try {
+      const prefs = await userPreferences.getPreferencesStrict()
+      return prefs.showTodayCashflow ?? true
+    } catch {
+      return false
+    }
+  },
   readAccountBaseline: (id) => accountQueries.getAccountById(id),
   saveSnapshot: (snapshot) =>
     accountMutations.updateAccountFromCheckInSync(snapshot),

@@ -1,7 +1,8 @@
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
-import { OPTIONS_PAGE_PATH } from "~/constants/extensionPages"
+import { OPTIONS_PAGE_PATH, POPUP_PAGE_PATH } from "~/constants/extensionPages"
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { SITE_TYPES } from "~/constants/siteType"
+import { getAccountManagementListItemTestId } from "~/features/AccountManagement/testIds"
 import { STORAGE_KEYS } from "~/services/core/storageKeys"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import { AutoCheckinMessageTypes } from "~/services/runtimeMessaging/messageTypes"
@@ -126,6 +127,7 @@ for (const scenario of [
     })
     await stubLlmMetadataIndex(context)
     const calls: string[] = []
+    const incomeTypes: string[] = []
     let protectedPageLoadedAt = 0
     let contentSelfReads = 0
     let loggedOut = false
@@ -177,6 +179,47 @@ for (const scenario of [
         payload = { success: loggedOut, data: "signed-test-state" }
       else if (path === "/api/user/self")
         payload = { success: true, data: user }
+      else if (path === "/api/user/models")
+        payload = { success: true, data: ["demo"] }
+      else if (path === "/api/log/self") {
+        const request = route.request()
+        expect(request.serviceWorker()).toBeNull()
+        expect(request.method()).toBe("GET")
+        expect(request.headers()["new-api-user"]).toBe("17")
+        expect(request.headers().authorization).toBeUndefined()
+        const type = url.searchParams.get("type")
+        expect(url.searchParams.get("p")).toBe("1")
+        expect(url.searchParams.get("page_size")).toBe("100")
+        const startTimestamp = Number(
+          url.searchParams.get("start_timestamp") || NaN,
+        )
+        const endTimestamp = Number(
+          url.searchParams.get("end_timestamp") || NaN,
+        )
+        expect(Number.isSafeInteger(startTimestamp)).toBe(true)
+        expect(Number.isSafeInteger(endTimestamp)).toBe(true)
+        expect(startTimestamp).toBeGreaterThanOrEqual(0)
+        expect(endTimestamp).toBeGreaterThanOrEqual(startTimestamp)
+        expect(endTimestamp - startTimestamp).toBeLessThanOrEqual(172_800)
+        incomeTypes.push(type ?? "")
+        const items =
+          type === "4"
+            ? [
+                {
+                  id: 77,
+                  type: 4,
+                  user_id: 17,
+                  quota: 0,
+                  created_at: startTimestamp,
+                  content: "签到奖励 ＄25.00 额度",
+                },
+              ]
+            : []
+        payload = {
+          success: true,
+          data: { items, total: items.length, page: 1, page_size: 100 },
+        }
+      }
       if (payload) {
         await route.fulfill({ json: payload })
         return
@@ -269,6 +312,10 @@ for (const scenario of [
     })
     await seedStoredAccounts(worker, [saved])
     await seedUserPreferences(worker, {
+      autoRefresh: false,
+      showTodayCashflow: true,
+      currencyType: "USD",
+      currencyDisplay: "USD",
       tempWindowFallback: {
         ...DEFAULT_PREFERENCES.tempWindowFallback!,
         // Keep the custom dimensions inside headless Chromium's 800x600 screen.
@@ -504,5 +551,55 @@ for (const scenario of [
     expect(stored.authType).toBe(AuthTypeEnum.AccessToken)
     expect(stored.account_info.access_token).toBe("unchanged-access-token")
     expect(stored.cookieAuth).toEqual(saved.cookieAuth)
+    expect(incomeTypes).toEqual(checkInSucceeded ? ["1", "4"] : [])
+    expect(calls).not.toContain("/api/log/self/stat")
+    if (!checkInSucceeded) {
+      expect(stored.account_info.reportedIncome).toBeUndefined()
+      return
+    }
+    expect(stored.account_info.today_income).toBe(12_500_000)
+    expect(stored.account_info.reportedIncome).toMatchObject([
+      {
+        asset: { kind: "currency", code: "USD" },
+        amount: {
+          status: "known",
+          value: "25",
+          source: {
+            adapter: "new-api",
+            operation: "/api/log/self:credited-quota",
+            inputs: ["type=1", "type=4", "content"],
+          },
+        },
+        scope: { authority: saved.site_url, walletId: "user:17" },
+        coverage: "complete",
+        classification: "unclassified",
+        cumulative: true,
+      },
+    ])
+    await page.goto(
+      `chrome-extension://${extensionId}/${OPTIONS_PAGE_PATH}#${MENU_ITEM_IDS.ACCOUNT}`,
+    )
+    const row = page.getByTestId(getAccountManagementListItemTestId(saved.id))
+    const cardIncome = row.getByRole("group", { name: /Today's Income/i })
+    await expect(cardIncome).toHaveText(/^\+\s*\$25\.00$/u)
+    await page.reload()
+    await expect(cardIncome).toHaveText(/^\+\s*\$25\.00$/u)
+    await page
+      .getByRole("textbox", {
+        name: "Enter site information or account information to search",
+      })
+      .fill(saved.site_name)
+    const filtered = page
+      .getByRole("region", { name: "1 account", exact: true })
+      .getByRole("group", { name: "Today's income", exact: true })
+    await expect(filtered.getByText("USD 25.00", { exact: true })).toBeVisible()
+    await page.goto(`chrome-extension://${extensionId}/${POPUP_PAGE_PATH}`)
+    const total = page
+      .getByRole("region", { name: "Today's income", exact: true })
+      .getByText("USD 25.00", { exact: true })
+    await expect(total).toBeVisible()
+    await page.reload()
+    await expect(total).toBeVisible()
+    expect(incomeTypes).toEqual(["1", "4"])
   })
 }

@@ -2,7 +2,9 @@ import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { OPTIONS_PAGE_PATH } from "~/constants/extensionPages"
 import { SITE_TYPES } from "~/constants/siteType"
 import { TURNSTILE_DEFAULT_WAIT_TIMEOUT_MS } from "~/constants/turnstile"
+import { STORAGE_KEYS } from "~/services/core/storageKeys"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
+import type { AccountStorageConfig } from "~/types"
 import type { AutoCheckinStatus } from "~/types/autoCheckin"
 import { expect, test } from "~~/e2e/fixtures/extensionTest"
 import {
@@ -72,10 +74,38 @@ for (const mode of [
     let interruptedObservation = false
     let loginPageLoads = 0
     let signedInSessionReads = 0
+    const incomeTypes: string[] = []
+    await context.route(
+      (url) =>
+        url.origin === "https://agentrouter.org" &&
+        url.pathname === "/api/log/self",
+      async (route) => {
+        const request = route.request()
+        expect(request.serviceWorker()).toBeNull()
+        expect(request.headers()["new-api-user"]).toBe("17")
+        expect(request.headers().authorization).toBeUndefined()
+        expect(signedIn).toBe(17)
+        const type = new URL(request.url()).searchParams.get("type")
+        incomeTypes.push(type ?? "")
+        const items =
+          type === "4"
+            ? [
+                {
+                  id: 1,
+                  type: 4,
+                  user_id: 17,
+                  quota: 0,
+                  content: "签到 ＄25.00",
+                },
+              ]
+            : []
+        await route.fulfill({
+          json: { success: true, data: { items, total: items.length } },
+        })
+      },
+    )
     await context.route("https://agentrouter.org/api/user/self", (route) => {
-      // 单独统计页面 Cookie/会话读取的 /api/user/self 次数：
-      // uncaptured-native-login 含 1 次登录态收尾校验，以及 AgentRouter 签到后
-      // 同步账号资料的 2 次读取（self 资料读取 + /api/user/models 后身份复核）。
+      // 未捕获登录响应时，依次核验登录态、读取资料、复核模型身份、复核收入身份。
       if (signedIn && !route.request().headers().authorization)
         signedInSessionReads++
       if (
@@ -220,6 +250,8 @@ for (const mode of [
     await seedUserPreferences(worker, {
       preferencesVersion: DEFAULT_PREFERENCES.preferencesVersion,
       openChangelogOnUpdate: false,
+      autoRefresh: false,
+      showTodayCashflow: true,
       autoCheckin: {
         ...DEFAULT_PREFERENCES.autoCheckin!,
         // This spec drives the manual run; a scheduled run can otherwise open
@@ -435,7 +467,27 @@ for (const mode of [
     expect(agreementAcceptances).toBe(mode.endsWith("-agreement") ? 1 : 0)
     expect(logouts).toBe(mode === "shared-session" ? 1 : 0)
     expect(interruptedObservation).toBe(mode === "second-factor")
-    if (mode === "uncaptured-native-login") expect(signedInSessionReads).toBe(3)
+    if (mode === "uncaptured-native-login") {
+      expect(signedInSessionReads).toBe(4)
+      expect(incomeTypes).toEqual(["1", "4"])
+      const config = await getPlasmoStorageJsonValue<AccountStorageConfig>(
+        worker,
+        STORAGE_KEYS.ACCOUNTS,
+      )
+      expect(
+        config?.accounts.find((account) => account.id === "ui-login")
+          ?.account_info,
+      ).toMatchObject({
+        today_income: 12_500_000,
+        reportedIncome: [
+          {
+            asset: { kind: "currency", code: "USD" },
+            amount: { status: "known", value: "25" },
+            coverage: "complete",
+          },
+        ],
+      })
+    }
     await expect
       .poll(
         () =>

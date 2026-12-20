@@ -8,9 +8,11 @@ import { accountMutations } from "~/services/accounts/accountStorage/accountMuta
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { accountRefresh } from "~/services/accounts/accountStorage/accountRefresh"
 import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/accountDefaults"
+import { incomeSource } from "~/services/apiService/newApiFamily/default/incomeLogParsing"
 import { retryAccount } from "~/services/checkin/autoCheckin/execution/runAccountActions"
 import { executeSelectedCheckIn } from "~/services/checkin/autoCheckin/methods"
 import { autoCheckinStorage } from "~/services/checkin/autoCheckin/storage"
+import { userPreferences } from "~/services/preferences/userPreferences"
 import {
   PROTECTION_BYPASS_AUTOMATIC_FEATURES,
   PROTECTION_BYPASS_AUTOMATIC_TRIGGERS,
@@ -34,6 +36,21 @@ const verified = {
   evidence: { checkedIn: true },
 } as const
 const reply = { success: true, origin, userId: "1" }
+const incomeReply = {
+  ...reply,
+  income: {
+    sources: [
+      { ...incomeSource(1), status: "complete", contributedPageCount: 1 },
+      {
+        ...incomeSource(4),
+        status: "complete",
+        contributedPageCount: 1,
+        usdTextCount: 1,
+        usdTextSum: "25",
+      },
+    ],
+  },
+}
 const run = (id: string) =>
   retryAccount(
     id,
@@ -135,6 +152,8 @@ it.each([
         }
       })
       .mockResolvedValueOnce({ ...reply, models: ["demo"] })
+    if (!["profile", "self-failed"].includes(scenario))
+      observe.mockResolvedValueOnce(incomeReply)
     const { result } = await run(id)
     expect(result.status).toBe("success")
     expect(refresh).not.toHaveBeenCalled()
@@ -146,6 +165,9 @@ it.each([
     }
     expect(after.account_info.syncedProfile?.userGroup?.value).toBe(
       ["balance", "profile"].includes(scenario) ? "standard" : undefined,
+    )
+    expect(after.account_info.today_income).toBe(
+      scenario === "balance" ? 12_500_000 : 0,
     )
     if (scenario === "import") {
       expect(after.balanceRefreshGeneration).toBe(older! + 1)
@@ -199,7 +221,7 @@ it.each(["self unavailable", "identity only", "invalid fields"])(
       .mockResolvedValueOnce({ success: false })
     expect((await run(id)).result.status).toBe("success")
     expect(observe).toHaveBeenCalledTimes(
-      scenario === "self unavailable" ? 1 : 2,
+      scenario === "self unavailable" ? 1 : 3,
     )
     expect(refresh).not.toHaveBeenCalled()
     expect((await read()).account_info.syncedProfile).toEqual(previous)
@@ -219,6 +241,7 @@ it("shares one login and one synchronization through midnight and attributes the
         started.resolve()
         return models.promise
       })
+      .mockResolvedValueOnce(incomeReply)
     const manual = run(id)
     await started.promise
     const automatic = executeSelectedCheckIn({
@@ -248,9 +271,81 @@ it("shares one login and one synchronization through midnight and attributes the
       (await read()).checkIn.methodKnowledge.methods[methodId]?.status,
     ).toMatchObject({ today: "checked", evidence: { observedAt: dayOne } })
     expect(loginAccount).toHaveBeenCalledOnce()
-    expect(observe).toHaveBeenCalledTimes(2)
+    expect(observe).toHaveBeenCalledTimes(3)
+    expect(observe.mock.calls.map(([, details]) => details.part)).toEqual([
+      "self",
+      "models",
+      "income",
+    ])
+    const saved = await read()
+    expect(saved.account_info.today_income).toBe(12_500_000)
+    expect(saved.account_info.reportedIncome).toMatchObject([
+      {
+        window: {
+          start: new Date(2026, 11, 17).getTime(),
+          end: new Date(2026, 11, 18).getTime(),
+        },
+        amount: { value: "25", observedAt: dayOne + 4000 },
+      },
+    ])
     expect(refresh).not.toHaveBeenCalled()
   } finally {
     vi.useRealTimers()
   }
+})
+
+it.each(["关闭收支", "偏好读取异常"])(
+  "%s 时不请求收入，仍提交资料",
+  async (scenario) => {
+    const { id, read, observe, refresh } = await setup()
+    const prefs = await userPreferences.getPreferences()
+    const strict = vi.spyOn(userPreferences, "getPreferencesStrict")
+    try {
+      if (scenario === "关闭收支")
+        strict.mockResolvedValue({ ...prefs, showTodayCashflow: false })
+      else strict.mockRejectedValue(new Error("storage failed"))
+      observe
+        .mockResolvedValueOnce({ ...reply, group: "team" })
+        .mockResolvedValueOnce({ ...reply, models: [] })
+      expect((await run(id)).result.status).toBe("success")
+      expect(strict).toHaveBeenCalledOnce()
+      expect(observe.mock.calls.map(([, details]) => details.part)).toEqual([
+        "self",
+        "models",
+      ])
+      const info = (await read()).account_info
+      expect(info.reportedIncome).toBeUndefined()
+      expect(info.syncedProfile?.userGroup?.value).toBe("team")
+      expect(refresh).not.toHaveBeenCalled()
+    } finally {
+      strict.mockRestore()
+    }
+  },
+)
+
+it("仅收入有效也保留签到成功并挡住已启动的旧刷新", async () => {
+  const { id, read, observe, refresh, account } = await setup()
+  const generation = await accountMutations.beginBalanceRefresh(id, account)
+  observe
+    .mockResolvedValueOnce(reply)
+    .mockResolvedValueOnce({ success: false })
+    .mockResolvedValueOnce(incomeReply)
+  expect((await run(id)).result.status).toBe("success")
+  const saved = await read()
+  expect(saved.account_info.syncedProfile).toBeUndefined()
+  expect(saved.account_info.reportedIncome).toMatchObject([
+    { amount: { value: "25" }, coverage: "complete" },
+  ])
+  expect(saved.balanceRefreshGeneration).toBe(generation! + 1)
+  await expect(
+    accountMutations.updateAccountFromRefresh(
+      id,
+      { last_sync_time: 1 },
+      undefined,
+      account,
+      undefined,
+      generation!,
+    ),
+  ).resolves.toBeNull()
+  expect(refresh).not.toHaveBeenCalled()
 })

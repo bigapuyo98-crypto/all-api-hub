@@ -6,11 +6,13 @@ import { accountMutations } from "~/services/accounts/accountStorage/accountMuta
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { accountRefresh } from "~/services/accounts/accountStorage/accountRefresh"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
+import { maybeCaptureDailyBalanceSnapshot } from "~/services/history/dailyBalanceHistory/capture"
 import { usageHistoryScheduler } from "~/services/history/usageHistory/scheduler"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import { userPreferences } from "~/services/preferences/userPreferences"
 import { AuthTypeEnum, SiteHealthStatus, type SiteAccount } from "~/types"
 import { createDeferred } from "~~/tests/test-utils/deferred"
+import { buildPeriodIncome } from "~~/tests/test-utils/financialPeriod"
 
 vi.mock("~/services/accounts/accountStorage/accountQueries", () => ({
   accountQueries: {
@@ -123,6 +125,36 @@ describe("accountRefresh usage-history coordination", () => {
     expect(
       usageHistoryScheduler.runAfterRefreshSync,
     ).toHaveBeenCalledExactlyOnceWith(["acc-1"])
+  })
+
+  it("换绑用户后，常规刷新未采集收入时历史只接收当前身份的事实", async () => {
+    const rebound = createAccount("acc-1")
+    rebound.site_url = "https://agentrouter.org"
+    rebound.account_info.id = "2"
+    const old = buildPeriodIncome(rebound.id, "25")
+    old.scope.authority = rebound.site_url
+    old.scope.walletId = "user:1"
+    old.amount.source.adapter = SITE_TYPES.NEW_API
+    const current = buildPeriodIncome(rebound.id, "3")
+    current.scope.authority = rebound.site_url
+    current.scope.walletId = "user:2"
+    current.amount.source.adapter = SITE_TYPES.NEW_API
+    rebound.account_info.reportedIncome = [old, current]
+    vi.mocked(accountQueries.getAccountById).mockResolvedValue(rebound)
+    vi.mocked(accountMutations.updateAccountFromRefresh).mockResolvedValueOnce(
+      rebound,
+    )
+
+    const result = await accountRefresh.refreshAccount(rebound.id, true, {
+      includeTodayCashflow: false,
+    })
+    expect(result?.refreshed).toBe(true)
+    expect(maybeCaptureDailyBalanceSnapshot).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        accountId: rebound.id,
+        reportedIncome: [current],
+      }),
+    )
   })
 
   it("syncs each refreshed account once during a batch, without a second global sync", async () => {

@@ -51,6 +51,227 @@ describe("AgentRouter OAuth content seam", () => {
       expectedOrigin,
       part,
     })
+  const income = (startTimestamp: unknown = 100, endTimestamp: unknown = 200) =>
+    runRequestHandler(handleReadAgentRouterAccountSnapshot, {
+      ...target,
+      part: "income",
+      startTimestamp,
+      endTimestamp,
+      endpoint: "/private",
+      type: 2,
+      page_size: 300,
+    })
+  const ok = (data: unknown) => jsonResponse({ success: true, data })
+  const empty = { items: [], total: 0 }
+  const self = { id: 1, email: "private", quota: 300 }
+  it("分页读取固定两类日志并只返回归属正确的脱敏小计", async () => {
+    const row = {
+      id: 4,
+      user_id: " 1 ",
+      type: 4,
+      created_at: 100,
+      quota: 0,
+      content: "private ＄25.00",
+      username: "private",
+      token_name: "private",
+    }
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(ok(empty))
+      .mockResolvedValueOnce(
+        ok({
+          items: [row, { quota: 8, type: 2 }],
+          total: 4,
+          page: 1,
+          page_size: 2,
+        }),
+      )
+      .mockResolvedValueOnce(
+        ok({
+          items: [row, { quota: 9, created_at: 201 }],
+          total: 4,
+          page: 2,
+          page_size: 2,
+        }),
+      )
+      .mockResolvedValueOnce(ok(self))
+    const zero = {
+      status: "complete",
+      quotaSum: "0",
+      quotaCount: 0,
+      usdTextSum: "0",
+      usdTextCount: 0,
+      cnyTextSum: "0",
+      cnyTextCount: 0,
+      invalidRowCount: 0,
+      contributedPageCount: 1,
+      pageLimitReached: false,
+    }
+    await expect(income()).resolves.toEqual({
+      success: true,
+      userId: "1",
+      origin: target.expectedOrigin,
+      income: {
+        sources: [
+          { ...zero, logType: 1 },
+          {
+            ...zero,
+            logType: 4,
+            contributedPageCount: 2,
+            usdTextSum: "25",
+            usdTextCount: 1,
+          },
+        ],
+      },
+    })
+    expect(
+      fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname),
+    ).toEqual([
+      "/api/log/self",
+      "/api/log/self",
+      "/api/log/self",
+      "/api/user/self",
+    ])
+    for (const [index, [url, options]] of fetchMock.mock.calls.entries()) {
+      expect(options).toMatchObject({
+        method: "GET",
+        credentials: "include",
+        redirect: "error",
+        headers: { "New-Api-User": "1" },
+      })
+      if (index < 3)
+        expect(Object.fromEntries(new URL(String(url)).searchParams)).toEqual({
+          p: index === 2 ? "2" : "1",
+          page_size: "100",
+          type: index ? "4" : "1",
+          start_timestamp: "100",
+          end_timestamp: "200",
+          model_name: "",
+          token_name: "",
+          group: "",
+        })
+    }
+  })
+  it.each([
+    [-1, 0],
+    [0, -1],
+    [2, 1],
+    [1.5, 3],
+    [1, 3.5],
+    ["1", 2],
+    [1, null],
+    [0, 172801],
+    [2 ** 53, 2 ** 53],
+  ])("非法时间 %s 到 %s 在发请求前终止", async (start, end) => {
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+    await expect(income(start, end)).resolves.toEqual({
+      success: false,
+      reason: "request_failed",
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it.each([401, 403, "challenge", "user"])(
+    "%s 立即停止并丢弃其他来源的小计",
+    async (reason) => {
+      const denied =
+        typeof reason === "number"
+          ? new Response("private", { status: reason })
+          : reason === "challenge"
+            ? new Response('<meta name="aliyun_waf_bb">')
+            : ok({
+                items: [{ user_id: 2, type: 2, content: "private" }],
+                total: 1,
+              })
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(ok(empty))
+        .mockResolvedValueOnce(denied)
+      await expect(income()).resolves.toEqual({
+        success: false,
+        reason:
+          reason === "user"
+            ? "identity_mismatch"
+            : reason === "challenge"
+              ? "verification_required"
+              : "request_failed",
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    },
+  )
+  it("两源均无可信页时不复核身份", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(ok({ total: 1, items: [] }))
+      .mockRejectedValueOnce(new Error("private"))
+    await expect(income()).resolves.toEqual({
+      success: false,
+      reason: "request_failed",
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+  it("尾部身份变化时拒绝整份收入", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(ok(empty))
+      .mockResolvedValueOnce(ok(empty))
+      .mockResolvedValueOnce(ok({ id: 2 }))
+    await expect(income(0, 172800)).resolves.toEqual({
+      success: false,
+      reason: "identity_mismatch",
+    })
+  })
+  it("各源最多五页且只核验一次身份", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (url) =>
+        String(url).endsWith("/self")
+          ? ok(self)
+          : ok({ items: [{ quota: 7 }], total: 999 }),
+      )
+    const limited = {
+      status: "partial",
+      quotaSum: "35",
+      contributedPageCount: 5,
+      pageLimitReached: true,
+    }
+    await expect(income()).resolves.toMatchObject({
+      income: { sources: [limited, limited] },
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(11)
+  })
+  it("共享九秒预算并为身份复核单独保留三秒", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(0)
+    const timeout = vi.spyOn(AbortSignal, "timeout")
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => {
+        vi.setSystemTime(3500)
+        return ok({ items: [{ quota: 1 }], total: 300 })
+      })
+      .mockImplementationOnce(async () => {
+        vi.setSystemTime(6500)
+        return ok({ items: [{ quota: 2 }], total: 300 })
+      })
+      .mockImplementationOnce(async () => {
+        vi.setSystemTime(8501)
+        return ok({ items: [{ quota: 3 }], total: 300 })
+      })
+      .mockResolvedValueOnce(ok(self))
+    await expect(income(0, 0)).resolves.toMatchObject({
+      income: {
+        sources: [
+          { quotaSum: "6", status: "partial" },
+          {
+            pageLimitReached: true,
+            status: "partial",
+            contributedPageCount: 0,
+          },
+        ],
+      },
+    })
+    expect(timeout.mock.calls).toEqual([[4000], [4000], [2500], [3000]])
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
   it("projects only confirmed account readings and rechecks identity after models", async () => {
     const user = jsonResponse({
       success: true,

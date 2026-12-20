@@ -3,6 +3,7 @@ import { z } from "zod"
 import { isAgentRouterLoginUrl } from "~/services/accountLogin/providers/agentrouter/config"
 import { isSameRemoteAccountEndpoint } from "~/services/accounts/identity/accountIdentity"
 import { parseDecimal } from "~/services/amounts/decimal"
+import type { IncomeSourceSummary } from "~/services/apiService/newApiFamily/default/incomeLogParsing"
 import type {
   AccountObservedMetric,
   AccountSyncedProfileSnapshot,
@@ -64,6 +65,13 @@ export interface CheckInAccountSync {
   lifetimeRequestCount?: number
   userGroup?: string
   availableModels?: string[]
+  todayIncome?: {
+    sources: IncomeSourceSummary[]
+    windowStartMs: number
+    windowEndMs: number
+    timeZone: string
+    observedAt: number
+  }
 }
 
 /** 部分读取失败时按字段沿用旧值，保留原观测时间。 */

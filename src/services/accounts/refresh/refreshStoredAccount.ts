@@ -7,7 +7,10 @@ import { bindSavedAccountRequest } from "~/services/accounts/accountSiteProfile/
 import { normalizeAccountSiteSupplementalAuth } from "~/services/accounts/accountSiteProfile/supplementalAuth"
 import { accountMutations } from "~/services/accounts/accountStorage/accountMutations"
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
-import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/accountDefaults"
+import {
+  AccountUpdateUserTimestampMode,
+  incomeForAccount,
+} from "~/services/accounts/editing/accountDefaults"
 import { buildAccountRefreshUpdate } from "~/services/accounts/refresh/accountRefreshUpdate"
 import { ACCOUNT_REFRESH_SKIP_REASONS } from "~/services/accounts/refresh/constants"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
@@ -232,7 +235,7 @@ async function runRefreshAttempt(
             : []),
           ...(persistedAccount.account_info.usageObservations ?? []),
         ],
-        reportedIncome: persistedAccount.account_info.reportedIncome,
+        reportedIncome: incomeForAccount(persistedAccount),
         source: options?.balanceHistoryCaptureSource ?? "refresh",
       })
       balanceHistoryCaptured = result.success && historyWritten

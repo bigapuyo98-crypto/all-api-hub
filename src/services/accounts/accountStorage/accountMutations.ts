@@ -12,6 +12,7 @@ import {
   AccountUpdateUserTimestampMode,
   applySiteAccountUpdates,
   createPersistedSiteAccount,
+  incomeForAccount,
   type AccountUpdateOptions,
 } from "~/services/accounts/editing/accountDefaults"
 import {
@@ -19,6 +20,7 @@ import {
   hasSameCheckInRequestCredentials,
   isSameRemoteAccountEndpoint,
 } from "~/services/accounts/identity/accountIdentity"
+import { resolveAccountTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStatsResolver"
 import { buildAccountRefreshUpdate } from "~/services/accounts/refresh/accountRefreshUpdate"
 import { acceptAccountAllowances } from "~/services/accounts/refresh/allowanceAcceptance"
 import {
@@ -57,7 +59,10 @@ import {
   SCOPE_SELECTION_KINDS,
 } from "~/services/amounts/financialConstants"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
-import { buildNewApiBalanceObservation } from "~/services/apiService/newApiFamily/default/accountData"
+import {
+  buildNewApiBalanceObservation,
+  buildNewApiIncomeObservation,
+} from "~/services/apiService/newApiFamily/default/accountData"
 import { getAutoCheckinCandidateMethodIds } from "~/services/checkin/autoCheckin/providers/registry"
 import {
   invalidateCheckInDiscovery,
@@ -329,7 +334,7 @@ async function captureAcceptedBalance(account: SiteAccount) {
       balance: info.balance,
       allowances: info.allowances,
       settledConsumption: info.settledConsumption,
-      reportedIncome: info.reportedIncome,
+      reportedIncome: incomeForAccount(account),
       usage: [
         ...(info.usage ? [info.usage] : []),
         ...(info.usageObservations ?? []),
@@ -339,6 +344,84 @@ async function captureAcceptedBalance(account: SiteAccount) {
   } catch {
     logger.warn("未能保存每日余额历史")
   }
+}
+
+/** 仅有可接纳的原生收入事实时才更新兼容值和可用性，其他指标沿用锁内快照。 */
+function acceptCheckInIncome(account: SiteAccount, read: CheckInAccountSync) {
+  if (!read.todayIncome) return false
+  const observation = buildNewApiIncomeObservation(
+    {
+      accountId: account.id,
+      baseUrl: account.site_url,
+      siteType: account.site_type,
+      exchangeRate: account.exchange_rate,
+      userId: read.userId,
+    },
+    read.todayIncome,
+  )
+  if (!observation.reportedIncome?.length) return false
+  const info = account.account_info
+  info.reportedIncome = acceptPeriodAmounts(
+    info.reportedIncome,
+    observation.reportedIncome,
+  )
+  info.today_income = observation.today_income
+  info.todayStatsAvailability = {
+    ...resolveAccountTodayStatsAvailability(account),
+    income: observation.todayStatsAvailability.income,
+  }
+  return true
+}
+
+/** 缺失或不可用的余额不得覆盖上次确认的读数。 */
+function acceptCheckInBalance(account: SiteAccount, read: CheckInAccountSync) {
+  if (read.quota === undefined) return false
+  const observation = buildNewApiBalanceObservation(
+    {
+      baseUrl: account.site_url,
+      accountId: account.id,
+      siteType: account.site_type,
+    },
+    read.quota,
+    read.observedAt,
+  )
+  if (
+    !observation.balance.positions.some(
+      (position) => position.amount.status === OBSERVATION_STATUSES.Known,
+    )
+  )
+    return false
+  account.account_info.balance = acceptedFinancialSnapshot(
+    account,
+    observation.balance,
+    observation.balanceRefreshParts,
+    true,
+  )
+  return true
+}
+
+/** 零次数和空模型列表都属于已观测的资料。 */
+function hasProfileRead(read: CheckInAccountSync) {
+  return [
+    read.lifetimeUsedUsd,
+    read.lifetimeRequestCount,
+    read.userGroup,
+    read.availableModels,
+  ].some((value) => value !== undefined)
+}
+
+/** 同一会话的余额和收入共享一次版本预留，资料独立决定是否更新。 */
+function acceptCheckInReadings(account: SiteAccount, read: CheckInAccountSync) {
+  const balanceCommitted = acceptCheckInBalance(account, read)
+  const incomeCommitted = acceptCheckInIncome(account, read)
+  const financialCommitted = balanceCommitted || incomeCommitted
+  if (hasProfileRead(read)) {
+    account.account_info.syncedProfile = mergeSyncedProfile(
+      profileForAccount(account),
+      read,
+    )
+  } else if (!financialCommitted) return null
+  return { account, balanceCommitted, incomeCommitted, financialCommitted }
 }
 
 class AccountMutations {
@@ -352,46 +435,30 @@ class AccountMutations {
         if (!canSyncProfile(account, read)) return null
         if (account.balanceRefreshGeneration !== read.expectedGeneration)
           return { conflict: true } as const
-        const observation = buildNewApiBalanceObservation(
-          {
-            baseUrl: account.site_url,
-            accountId: account.id,
-            siteType: account.site_type,
-          },
-          read.quota,
-          read.observedAt,
-        )
-        const balanceCommitted = observation.balance.positions.some(
-          (position) => position.amount.status === OBSERVATION_STATUSES.Known,
-        )
-        if (balanceCommitted) {
-          account.account_info.balance = acceptedFinancialSnapshot(
-            account,
-            observation.balance,
-            observation.balanceRefreshParts,
-            true,
-          )
+        const accepted = acceptCheckInReadings(account, read)
+        if (!accepted) return null
+        if (accepted.financialCommitted)
           account.balanceRefreshGeneration =
             await transaction.reserveFinancialGeneration(config)
-        }
-        account.account_info.syncedProfile = mergeSyncedProfile(
-          profileForAccount(account),
-          read,
-        )
         account.updated_at = Date.now()
         await transaction.write(config)
-        return { account, balanceCommitted }
+        return accepted
       },
     )
     if (!committed || "conflict" in committed)
       return {
         committed: false,
         balanceCommitted: false,
-        conflict: !!committed,
+        incomeCommitted: false,
+        ...(committed ? { conflict: true } : {}),
       }
-    if (committed.balanceCommitted)
+    if (committed.financialCommitted)
       await captureAcceptedBalance(committed.account)
-    return { committed: true, balanceCommitted: committed.balanceCommitted }
+    return {
+      committed: true,
+      balanceCommitted: committed.balanceCommitted,
+      incomeCommitted: committed.incomeCommitted,
+    }
   }
 
   /** Reserves a monotonic generation under the same cross-context account lock. */

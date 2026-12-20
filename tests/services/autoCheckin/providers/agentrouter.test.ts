@@ -51,6 +51,7 @@ function setup() {
     evidence: { checkedIn: true },
   })
   const deps = {
+    shouldSyncTodayIncome: vi.fn().mockResolvedValue(false),
     readAccountBaseline: vi.fn().mockResolvedValue(account()),
     saveSnapshot: vi
       .fn()
@@ -222,6 +223,155 @@ describe("AgentRouter login check-in", () => {
     })
     return { ...deps, observeSubmittedAction }
   }
+  const zero = {
+    logType: 1,
+    status: "complete",
+    quotaSum: "0",
+    quotaCount: 0,
+    usdTextSum: "0",
+    usdTextCount: 0,
+    cnyTextSum: "0",
+    cnyTextCount: 0,
+    invalidRowCount: 0,
+    contributedPageCount: 1,
+    pageLimitReached: false,
+  }
+  const daily = {
+    sources: [zero, { ...zero, logType: 4, usdTextSum: "25", usdTextCount: 1 }],
+  }
+  it.each([
+    [2026, 2, 8],
+    [2026, 10, 1],
+  ])(
+    "跨午夜按确认日冻结本地日界并单独记录收入时间 %i-%i-%i",
+    async (year, month, date) => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      try {
+        const end = new Date(year, month, date + 1).getTime()
+        const start = new Date(year, month, date).getTime()
+        vi.setSystemTime(end - 1000)
+        const {
+          provider,
+          shouldSyncTodayIncome,
+          observeSubmittedAction,
+          saveSnapshot,
+        } = withSession()
+        shouldSyncTodayIncome.mockResolvedValue(true)
+        observeSubmittedAction
+          .mockResolvedValueOnce(reply)
+          .mockImplementationOnce(async () => {
+            vi.setSystemTime(end + 2000)
+            return { success: false }
+          })
+          .mockImplementationOnce(async () => {
+            vi.setSystemTime(end + 3000)
+            return { ...reply, income: daily }
+          })
+        await expect(
+          provider.checkIn(account(), context),
+        ).resolves.toMatchObject({
+          status: "success",
+          skipPostCheckInRefresh: true,
+        })
+        expect(
+          observeSubmittedAction.mock.calls.map(([, detail]) => detail.part),
+        ).toEqual(["self", "models", "income"])
+        expect(observeSubmittedAction.mock.calls[2]![1]).toEqual({
+          part: "income",
+          expectedOrigin: reply.origin,
+          expectedUserId: "1",
+          startTimestamp: start / 1000,
+          endTimestamp: end / 1000 - 1,
+        })
+        expect(saveSnapshot).toHaveBeenCalledWith(
+          expect.objectContaining({
+            observedAt: end - 1000,
+            todayIncome: {
+              ...daily,
+              observedAt: end + 3000,
+              windowStartMs: start,
+              windowEndMs: end,
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            },
+          }),
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+  it("收入独立等待十三秒，超时仍保存已核验的资料和模型", async () => {
+    vi.useFakeTimers()
+    try {
+      const {
+        provider,
+        shouldSyncTodayIncome,
+        observeSubmittedAction,
+        saveSnapshot,
+      } = withSession()
+      shouldSyncTodayIncome.mockResolvedValue(true)
+      observeSubmittedAction
+        .mockResolvedValueOnce({ ...reply, group: "team" })
+        .mockResolvedValueOnce({ ...reply, models: ["demo"] })
+        .mockImplementationOnce(() => new Promise(() => {}))
+      const outcome = provider.checkIn(account(), context)
+      await vi.advanceTimersByTimeAsync(12_999)
+      expect(observeSubmittedAction).toHaveBeenCalledTimes(3)
+      expect(saveSnapshot).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(saveSnapshot).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          userGroup: "team",
+          availableModels: ["demo"],
+          todayIncome: undefined,
+        }),
+      )
+      await expect(outcome).resolves.toMatchObject({
+        status: "success",
+        skipPostCheckInRefresh: true,
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it.each(["偏好读取异常", "收入读取失败", "错误账号", "非法小计"])(
+    "%s 时保留资料和模型",
+    async (scenario) => {
+      const {
+        provider,
+        shouldSyncTodayIncome,
+        observeSubmittedAction,
+        saveSnapshot,
+      } = withSession()
+      if (scenario === "偏好读取异常")
+        shouldSyncTodayIncome.mockRejectedValueOnce(new Error("failed"))
+      else shouldSyncTodayIncome.mockResolvedValueOnce(true)
+      observeSubmittedAction
+        .mockResolvedValueOnce({ ...reply, group: "team" })
+        .mockResolvedValueOnce({ ...reply, models: ["demo"] })
+      if (scenario === "收入读取失败")
+        observeSubmittedAction.mockRejectedValueOnce(new Error("failed"))
+      else
+        observeSubmittedAction.mockResolvedValueOnce({
+          ...reply,
+          userId: scenario === "错误账号" ? "2" : "1",
+          income: scenario === "非法小计" ? { sources: [zero, zero] } : daily,
+        })
+      await expect(provider.checkIn(account(), context)).resolves.toMatchObject(
+        { status: "success" },
+      )
+      expect(observeSubmittedAction).toHaveBeenCalledTimes(
+        scenario === "偏好读取异常" ? 2 : 3,
+      )
+      expect(saveSnapshot).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userGroup: "team",
+          availableModels: ["demo"],
+          todayIncome: undefined,
+        }),
+      )
+    },
+  )
   it.each(["https://agentrouter.org", "https://ps.air-outer.com"])(
     "uses USD for cumulative usage on an unclassified account at %s",
     async (site_url) => {

@@ -4,7 +4,10 @@ import {
 } from "~/constants/accountUsage"
 import { QUOTA_PER_USD } from "~/constants/money"
 import { getAccountBalanceSnapshots } from "~/services/accounts/balanceSnapshot"
-import { normalizeSiteAccount } from "~/services/accounts/editing/accountDefaults"
+import {
+  incomeForAccount,
+  normalizeSiteAccount,
+} from "~/services/accounts/editing/accountDefaults"
 import { resolveAccountTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStatsResolver"
 import {
   getDisplayConsumptionProjection,
@@ -55,6 +58,20 @@ function financialMetricAvailability(
       }
 }
 
+/** 跨身份事实不能挡住当前账号的有效参考值，也不能让旧身份的历史参考值重新出现。 */
+function currentIncomeReference(
+  account: SiteAccount,
+  accepted: SiteAccount["account_info"]["reportedIncome"],
+  reference?: ReferenceCashflow,
+) {
+  if (
+    reference?.lastKnown &&
+    accepted?.length !== account.account_info.reportedIncome?.length
+  )
+    return undefined
+  return reference
+}
+
 class AccountPresentation {
   convertToDisplayData(
     input: SiteAccount,
@@ -81,13 +98,14 @@ class AccountPresentation {
 
     const transform = (account: SiteAccount): DisplaySiteData => {
       const originalAvailability = resolveAccountTodayStatsAvailability(account)
+      const reportedIncome = incomeForAccount(account)
       const reference = (
         metric: AccountCashflowMetric,
       ): ReferenceCashflow | undefined => {
         const facts =
           metric === ACCOUNT_CASHFLOW_METRICS.Consumption
             ? account.account_info.settledConsumption
-            : account.account_info.reportedIncome
+            : reportedIncome
         const value = account.account_info.legacyFinancial?.cashflow?.[metric]
         const availability = originalAvailability[metric]
         if (
@@ -134,11 +152,15 @@ class AccountPresentation {
       const referenceConsumption = reference(
         ACCOUNT_CASHFLOW_METRICS.Consumption,
       )
-      const referenceIncome = reference(ACCOUNT_CASHFLOW_METRICS.Income)
+      const referenceIncome = currentIncomeReference(
+        account,
+        reportedIncome,
+        reference(ACCOUNT_CASHFLOW_METRICS.Income),
+      )
       const incomeProjection = getDisplayIncomeProjection([
         {
           id: account.id,
-          reportedIncome: account.account_info.reportedIncome,
+          reportedIncome,
           todayStatsAvailability: originalAvailability,
           referenceIncome,
         },
@@ -155,7 +177,7 @@ class AccountPresentation {
       return {
         ...(referenceConsumption ? { referenceConsumption } : {}),
         ...(referenceIncome ? { referenceIncome } : {}),
-        reportedIncome: account.account_info.reportedIncome,
+        reportedIncome,
         incomeProjection,
         settledConsumption: account.account_info.settledConsumption,
         consumptionProjection,
@@ -184,7 +206,7 @@ class AccountPresentation {
         todayStatsAvailability: {
           ...originalAvailability,
           income: financialMetricAvailability(
-            !!account.account_info.reportedIncome?.length,
+            !!reportedIncome?.length,
             originalAvailability.income,
             incomeProjection.nativeCoverage,
           ),
