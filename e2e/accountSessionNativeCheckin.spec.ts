@@ -3,6 +3,10 @@ import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
+import {
+  SAME_SITE_CHECKIN_MAX_DELAY_MS,
+  SAME_SITE_CHECKIN_MIN_DELAY_MS,
+} from "~/services/checkin/autoCheckin/execution/sameSitePacing"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import type { AutoCheckinStatus } from "~/types/autoCheckin"
 import { expect, test } from "~~/e2e/fixtures/extensionTest"
@@ -46,11 +50,17 @@ for (const mode of [
     const identityMismatch =
       mode === "shared-mismatch" || mode === "swapped-identities"
     const turnstile = mode === "turnstile" || mode === "turnstile-closed-root"
+    const ids =
+      mode === "pow" || mode === "swapped-identities" ? ["101", "202"] : ["101"]
+    // 只有同站多账号会真实等待，保留原有操作预算和单账号时限。
+    const pacingBudget = (ids.length - 1) * SAME_SITE_CHECKIN_MAX_DELAY_MS
+    if (pacingBudget && testInfo.timeout > 0)
+      testInfo.setTimeout(testInfo.timeout + pacingBudget)
     const confirmedIdentities = new Set<string>()
     const logins: string[] = [],
       claims: string[] = [],
       challenges: string[] = []
-    let directPosts = 0
+    const directPostTimes: number[] = []
     let pendingResourceRequests = 0
     const checked = new Set<string>()
     const server = createServer(async (req, res) => {
@@ -145,7 +155,7 @@ for (const mode of [
               .digest("hex")
               .startsWith("00")
         if (!valid || !cookieId) {
-          directPosts++
+          directPostTimes.push(performance.now())
           return json({
             success: false,
             message: turnstile
@@ -249,10 +259,6 @@ for (const mode of [
           turnstileAssistPresentation: "page",
         },
       })
-      const ids =
-        mode === "pow" || mode === "swapped-identities"
-          ? ["101", "202"]
-          : ["101"]
       await seedStoredAccounts(
         worker,
         [...ids].reverse().map((id) =>
@@ -353,21 +359,23 @@ for (const mode of [
           worker,
           "autoCheckin_status",
         )
-      await expect.poll(readStatus, { timeout: 70_000 }).toMatchObject({
-        perAccount: Object.fromEntries(
-          ids.map((id) => [
-            `native-${id}`,
-            identityMismatch
-              ? {
-                  status: "failed",
-                  reasonCode: "authentication_required",
-                  messageKey:
-                    "autoCheckin:providerFallback.nativePageIdentityMismatch",
-                }
-              : { status: "success" },
-          ]),
-        ),
-      })
+      await expect
+        .poll(readStatus, { timeout: 70_000 + pacingBudget })
+        .toMatchObject({
+          perAccount: Object.fromEntries(
+            ids.map((id) => [
+              `native-${id}`,
+              identityMismatch
+                ? {
+                    status: "failed",
+                    reasonCode: "authentication_required",
+                    messageKey:
+                      "autoCheckin:providerFallback.nativePageIdentityMismatch",
+                  }
+                : { status: "success" },
+            ]),
+          ),
+        })
       const status = await readStatus()
       for (const id of ids)
         expect(status?.perAccount?.[`native-${id}`]).toMatchObject(
@@ -392,7 +400,12 @@ for (const mode of [
       expect([...confirmedIdentities].sort()).toEqual(
         identityMismatch ? [] : ids.map((id) => `${id}:${id}`),
       )
-      expect(directPosts).toBe(ids.length)
+      expect(directPostTimes).toHaveLength(ids.length)
+      for (let i = 1; i < directPostTimes.length; i++) {
+        expect(
+          directPostTimes[i]! - directPostTimes[i - 1]!,
+        ).toBeGreaterThanOrEqual(SAME_SITE_CHECKIN_MIN_DELAY_MS)
+      }
       if (mode === "pending-subresource")
         expect(pendingResourceRequests).toBeGreaterThan(0)
       for (const id of ids) {
@@ -421,7 +434,8 @@ for (const mode of [
             claims,
             challenges,
             confirmedIdentities: [...confirmedIdentities],
-            directPosts,
+            directPosts: directPostTimes.length,
+            directPostTimes,
             perAccount: status?.perAccount,
           },
           null,
