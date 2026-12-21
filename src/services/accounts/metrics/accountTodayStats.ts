@@ -223,7 +223,6 @@ export function getSiteDayReadings(
 }
 
 export {
-  createLegacyTodayStatsAvailability,
   createUnavailableTodayStatsAvailability,
   createUnsupportedTodayStatsAvailability,
   normalizeAccountTodayMetricAvailability,
