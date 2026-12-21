@@ -26,6 +26,9 @@ import {
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
 
 describe("execution/runResults", () => {
+  const accounts = new Map([
+    ["a", buildSiteAccount({ id: "a", site_type: SITE_TYPES.SUB2API })],
+  ])
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -57,6 +60,7 @@ describe("execution/runResults", () => {
     const results = selectCurrentRunResults(
       { a: { ...previous, awards: [award] } },
       { a: incoming },
+      accounts,
     )
     expect(results.a).toMatchObject({ status: "success", awards: [award] })
     expect(results.a?.awards?.[0]?.amount).toMatchObject({
@@ -124,6 +128,7 @@ describe("execution/runResults", () => {
               timestamp: Date.parse(incoming),
             },
           },
+          accounts,
         ).a
         expect(result?.awards).toEqual(retain ? [award] : undefined)
       } finally {
@@ -162,11 +167,16 @@ describe("execution/runResults", () => {
           },
         },
         { a: { ...skipped, timestamp: Date.parse("2026-11-29T15:55:00Z") } },
+        accounts,
       )
       expect(first.a?.awards).toEqual([award])
-      const second = selectCurrentRunResults(first, {
-        a: { ...skipped, timestamp: Date.parse("2026-11-29T16:05:00Z") },
-      })
+      const second = selectCurrentRunResults(
+        first,
+        {
+          a: { ...skipped, timestamp: Date.parse("2026-11-29T16:05:00Z") },
+        },
+        accounts,
+      )
       expect(second.a?.awards).toBeUndefined()
     } finally {
       localDay.mockRestore()
@@ -206,9 +216,28 @@ describe("execution/runResults", () => {
     const result = selectCurrentRunResults(
       { a: { ...previous, awards: [first] } },
       { a: { ...incoming, awards: [first, second] } },
+      new Map([[account.id, account]]),
     ).a
     expect(result?.awards).toEqual([first, second])
   })
+  it("账号移除后只保留较新的结果，不把原奖励并入跳过记录", () => {
+    const account = { accountId: "a", accountName: "A" }
+    const grant = {
+      ...account,
+      status: "success",
+      timestamp: 100,
+      reward: { quota: 10 },
+    } as const
+    const skip = { ...account, status: "skipped", timestamp: 101 } as const
+    const removed = new Map([["a", null]])
+    expect(selectCurrentRunResults({ a: grant }, { a: skip }, removed).a).toBe(
+      skip,
+    )
+    expect(selectCurrentRunResults({ a: skip }, { a: grant }, removed).a).toBe(
+      skip,
+    )
+  })
+
   it("updates snapshots only when the matching account result exists", () => {
     const originalSnapshots = [
       { accountId: "a", lastResult: undefined, label: "A" },

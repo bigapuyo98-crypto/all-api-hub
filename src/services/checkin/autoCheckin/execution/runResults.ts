@@ -73,6 +73,7 @@ export const isFailedCheckinStatus = (status: CheckinResultStatus): boolean =>
 export function selectCurrentRunResults(
   current: Record<string, CheckinAccountResult> | undefined,
   incoming: Record<string, CheckinAccountResult>,
+  accountsById: ReadonlyMap<string, SiteAccount | null>,
 ): Record<string, CheckinAccountResult> {
   return Object.fromEntries(
     Object.entries(incoming).map(([accountId, result]) => {
@@ -83,7 +84,10 @@ export function selectCurrentRunResults(
           (previous.timestamp === result.timestamp &&
             isSuccessfulCheckinStatus(previous.status) &&
             !isSuccessfulCheckinStatus(result.status)))
+      const account = accountsById.get(accountId)
+      if (!account) return [accountId, keepPrevious ? previous : result]
       const accepted = preserveCheckinAwards(previous, result, {
+        account,
         preferPreviousResult: Boolean(keepPrevious),
       })
       return [accountId, accepted]

@@ -185,6 +185,7 @@ describe("execution/runAccountWorkflow", () => {
           },
         },
         { [account.id]: outcome.result },
+        new Map([[account.id, account]]),
       )
       expect(selected[account.id]).toMatchObject({
         status: CHECKIN_RESULT_STATUS.SUCCESS,
@@ -331,6 +332,7 @@ describe("execution/runAccountWorkflow", () => {
           },
         },
         { [account.id]: result },
+        new Map([[account.id, account]]),
       )[account.id]
       expect(selected?.awards?.[0]?.amount).toEqual(
         retain

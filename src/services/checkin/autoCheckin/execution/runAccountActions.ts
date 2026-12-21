@@ -106,9 +106,13 @@ export async function retryAccount(
   const manualRetryStrategy = manualRetryConfig?.retryStrategy
   const { result: retryOutcome } = await autoCheckinStorage.updateStatus(
     (current) => {
-      const currentResults = selectCurrentRunResults(current?.perAccount, {
-        [result.accountId]: result,
-      })
+      const currentResults = selectCurrentRunResults(
+        current?.perAccount,
+        {
+          [result.accountId]: result,
+        },
+        new Map([[account.id, account]]),
+      )
       const selectedResult = currentResults[result.accountId]!
       const perAccount: Record<string, CheckinAccountResult> = {
         ...(current?.perAccount ?? {}),
@@ -370,7 +374,9 @@ export async function verifyAccountStatus(
             selectedStatus.resetTimeZone,
           ),
     )
-    updatedResult = preserveCheckinAwards(currentResult, updatedResult)
+    updatedResult = preserveCheckinAwards(currentResult, updatedResult, {
+      account: persistedAccount,
+    })
 
     const perAccount: Record<string, CheckinAccountResult> = {
       ...(current.perAccount ?? {}),

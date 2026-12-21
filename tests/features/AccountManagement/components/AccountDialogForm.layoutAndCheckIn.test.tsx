@@ -18,6 +18,7 @@ import AccountForm, {
   type AccountFormHandle,
 } from "~/features/AccountManagement/components/AccountDialog/form/AccountForm"
 import { ACCOUNT_FORM_MOBILE_DEFAULT_OPEN } from "~/features/AccountManagement/components/AccountDialog/form/accountFormSections"
+import { shouldOfferSub2ApiLoginSession } from "~/features/AccountManagement/components/AccountDialog/form/sitePolicy"
 import { createEmptyAccountDialogDraft } from "~/features/AccountManagement/components/AccountDialog/models"
 import {
   ACCOUNT_MANAGEMENT_TEST_IDS,
@@ -27,6 +28,7 @@ import { AUTO_CHECKIN_TARGET_IDS } from "~/features/BasicSettings/components/tab
 import enAccountDialog from "~/locales/en/accountDialog.json"
 import enAutoCheckin from "~/locales/en/autoCheckin.json"
 import enCommon from "~/locales/en/common.json"
+import { resolveSelectedCheckInMethod } from "~/services/checkin/autoCheckin/discovery/inspection"
 import { mergeCheckInDiscoveryResults } from "~/services/checkin/autoCheckin/domain"
 import { SITE_TYPE_MISMATCH_OUTCOMES } from "~/services/siteDetection/siteTypeMismatch"
 import { AuthTypeEnum } from "~/types"
@@ -1156,17 +1158,61 @@ describe("AccountDialog AccountForm", () => {
     }
     const { rerender } = render(<AccountForm {...withSitePolicy(props)} />)
     const login = ACCOUNT_MANAGEMENT_TEST_IDS.sub2apiLoginSectionAcquireButton
+    const offersLogin = () =>
+      shouldOfferSub2ApiLoginSession({
+        mode: props.mode,
+        url: props.siteUrl!,
+        draft: props.draft,
+      })
+    expect(offersLogin()).toBe(true)
     expect(await screen.findByTestId(login)).toBeVisible()
     props.draft = { ...props.draft, authType: AuthTypeEnum.Cookie }
     rerender(<AccountForm {...withSitePolicy(props)} />)
+    expect(offersLogin()).toBe(false)
     expect(screen.queryByTestId(login)).toBeNull()
     expect(
       screen.queryByText("accountDialog:form.session.sub2api.manualImport"),
     ).toBeNull()
     props.draft = { ...props.draft, authType: AuthTypeEnum.AccessToken }
     rerender(<AccountForm {...withSitePolicy(props)} />)
+    expect(offersLogin()).toBe(true)
     expect(await screen.findByTestId(login)).toBeVisible()
     expect(props.onAcquireSub2apiSession).not.toHaveBeenCalled()
+  })
+
+  it("Luna 表单独立按当前认证方式筛选签到方法，不沿用令牌的旧选择", async () => {
+    const props = createProps()
+    props.siteUrl = "https://luna-ai.shop"
+    props.draft.siteType = SITE_TYPES.SUB2API
+    const methodId = AUTO_CHECKIN_METHOD_IDS.FreeApiDailyCheckIn
+    props.draft.checkIn.selection = { mode: "manual", methodId }
+    props.draft.checkIn.methodKnowledge.methods[methodId] = {
+      detection: {
+        outcome: "matched",
+        evidence: { source: "probe", observedAt: 1 },
+      },
+    }
+    const selection = () =>
+      resolveSelectedCheckInMethod({
+        config: props.draft.checkIn,
+        siteType: SITE_TYPES.SUB2API,
+        siteUrl: props.siteUrl,
+        authType: props.draft.authType,
+      })
+    const { rerender } = render(<AccountForm {...withSitePolicy(props)} />)
+    const method = { name: "accountDialog:form.checkIn.method.label" }
+    const missing = "accountDialog:form.checkIn.method.notSelected"
+    expect(selection()).toBe(methodId)
+    expect(await screen.findByRole("combobox", method)).toHaveTextContent(
+      "autoCheckin:methods.daily.name",
+    )
+    props.draft = { ...props.draft, authType: AuthTypeEnum.Cookie }
+    rerender(<AccountForm {...withSitePolicy(props)} />)
+    expect(selection()).toBeNull()
+    expect(await screen.findByRole("combobox", method)).toHaveTextContent(
+      missing,
+    )
+    expect(props.onCheckInSelectionChange).not.toHaveBeenCalled()
   })
 
   it("guides a new Sub2API user to set up login without asking for a user ID", async () => {

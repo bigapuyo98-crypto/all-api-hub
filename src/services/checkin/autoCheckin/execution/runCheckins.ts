@@ -261,6 +261,9 @@ export async function runCheckins(options: {
         }),
       )
     }
+    const accountsById = new Map(
+      allAccounts.map((account) => [account.id, account]),
+    )
     const automaticExecutionEnabled =
       !isScheduledAutomaticExecution || (await isAutomaticExecutionEnabled())
     const enabledAccounts = allAccounts.filter(
@@ -364,6 +367,7 @@ export async function runCheckins(options: {
           const currentResults = selectCurrentRunResults(
             current?.perAccount,
             results,
+            accountsById,
           )
           const perAccount = mergePerAccountIfNeeded(current, currentResults)
           const accountsSnapshot = mergeAccountsSnapshotIfNeeded(
@@ -513,6 +517,7 @@ export async function runCheckins(options: {
         const currentResults = selectCurrentRunResults(
           current?.perAccount,
           results,
+          accountsById,
         )
         const retryStrategy = config.retryStrategy
         const retryState = preserveGenericRetryLedger

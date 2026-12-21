@@ -33,6 +33,7 @@ import {
   PRODUCT_ANALYTICS_RESULTS,
   PRODUCT_ANALYTICS_SURFACE_IDS,
 } from "~/services/productAnalytics/contracts"
+import { AuthTypeEnum } from "~/types/auth"
 import { AUTO_CHECKIN_RUN_TYPE } from "~/types/autoCheckin"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
 import { formatLocalDayKey } from "~/utils/core/dayKey"
@@ -55,6 +56,66 @@ import {
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
 
 describe("dailyBatch", () => {
+  it.each(["daily", "manual retry", "automatic retry"])(
+    "Luna 改用 Cookie 后跳过的账号不在 %s 中继承令牌奖励",
+    async (run) => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      vi.setSystemTime(new Date(2026, 11, 20, 12))
+      onTestFinished(() => {
+        vi.useRealTimers()
+      })
+      const account = buildSiteAccount({
+        site_type: SITE_TYPES.SUB2API,
+        site_url: "https://luna-ai.shop",
+        authType: AuthTypeEnum.Cookie,
+        disabled: true,
+      })
+      // 自动重试会重新读取单个账号，列表快照可能还停留在切换之前。
+      mockedAccountStorage.getAllAccounts.mockResolvedValue([
+        run === "automatic retry"
+          ? { ...account, authType: AuthTypeEnum.AccessToken }
+          : account,
+      ])
+      mockedAccountStorage.getAccountById.mockResolvedValue(account)
+      mockedUserPreferences.getPreferences.mockResolvedValue({
+        autoCheckin: {
+          ...DEFAULT_PREFERENCES.autoCheckin!,
+          globalEnabled: true,
+          retryStrategy: {
+            enabled: true,
+            intervalMinutes: 30,
+            maxAttemptsPerDay: 3,
+          },
+        },
+      })
+      schedulerTestState.storedStatus = {
+        retryState: {
+          day: formatLocalDayKey(),
+          pendingAccountIds: [account.id],
+          attemptsByAccount: { [account.id]: 1 },
+        },
+        perAccount: {
+          [account.id]: {
+            accountId: account.id,
+            accountName: account.site_name,
+            status: "success",
+            methodId: AUTO_CHECKIN_METHOD_IDS.FreeApiDailyCheckIn,
+            timestamp: Date.now() - 1000,
+            reward: { quota: 500000 },
+          },
+        },
+      }
+      if (run === "daily")
+        await runCheckinsForTest({ runType: AUTO_CHECKIN_RUN_TYPE.DAILY })
+      else if (run === "manual retry") await retryAccountForTest(account.id)
+      else await autoCheckinScheduler.debugTriggerRetryAlarmNow()
+      const result = schedulerTestState.storedStatus.perAccount[account.id]
+      expect(result.status).toBe("skipped")
+      expect(result.awards).toBeUndefined()
+      expect(result.methodId).toBeUndefined()
+    },
+  )
+
   it.each(["daily", "manual retry", "automatic retry"])(
     "keeps confirmed session results out of post-check-in refresh on %s",
     async (run) => {

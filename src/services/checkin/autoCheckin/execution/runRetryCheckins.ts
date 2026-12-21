@@ -107,6 +107,7 @@ export async function runRetryCheckins(
   const updates: Record<string, CheckinAccountResult> = {}
   const attemptedAccountIds: string[] = []
   const accountIdsToRefresh: string[] = []
+  const retryAccounts = new Map<string, SiteAccount | null>()
   const runnableAccounts: SiteAccount[] = []
   let successfulAttemptCount = 0
   const loginProviderOwners =
@@ -121,6 +122,7 @@ export async function runRetryCheckins(
     }
 
     const account = await accountQueries.getAccountById(accountId)
+    retryAccounts.set(accountId, account)
     if (!account || account.disabled === true) {
       updates[accountId] = {
         accountId,
@@ -186,6 +188,7 @@ export async function runRetryCheckins(
       const currentResults = selectCurrentRunResults(
         current?.perAccount,
         updates,
+        retryAccounts,
       )
       const perAccount: Record<string, CheckinAccountResult> = {
         ...(current?.perAccount ?? {}),

@@ -2060,7 +2060,11 @@ describe("BalanceDisplay", () => {
     })
   })
 
-  const checkinReceipt = (value: unknown = "10.5", timestamp = Date.now()) => ({
+  const checkinReceipt = (
+    value: unknown = "10.5",
+    timestamp = Date.now(),
+    baseUrl = "https://example.com",
+  ) => ({
     accountId: "account-1",
     accountName: "Test",
     status: CHECKIN_RESULT_STATUS.SUCCESS,
@@ -2077,10 +2081,7 @@ describe("BalanceDisplay", () => {
           operation: "checkin",
           contractVersion: "1",
         },
-        scope: accountBalanceScope({
-          baseUrl: "https://example.com",
-          accountId: "account-1",
-        }),
+        scope: accountBalanceScope({ baseUrl, accountId: "account-1" }),
       }),
     ],
   })
@@ -2166,13 +2167,14 @@ describe("BalanceDisplay", () => {
   })
 
   it("Luna 切换到 Cookie 时撤下旧方法的摘要和已展开的奖励账本", () => {
+    const baseUrl = "https://luna-ai.shop"
     const site = buildDisplaySiteData({
       siteType: SITE_TYPES.SUB2API,
-      baseUrl: "https://luna-ai.shop",
+      baseUrl,
       authType: AuthTypeEnum.AccessToken,
       checkIn: buildCheckInConfig(),
       latestCheckInAwardResult: {
-        ...checkinReceipt(),
+        ...checkinReceipt("10.5", Date.now(), baseUrl),
         methodId: AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn,
         siteDay: formatLocalDayKey(new Date()),
       },
@@ -2186,6 +2188,19 @@ describe("BalanceDisplay", () => {
     rerender(<BalanceDisplay site={browser} />)
     expect(screen.queryByRole("button", summary)).toBeNull()
     expect(screen.queryByRole("list", ledger)).toBeNull()
+    rerender(
+      <BalanceDisplay
+        site={{
+          ...browser,
+          latestCheckInAwardResult: {
+            ...checkinReceipt("4.25", Date.now(), baseUrl),
+            methodId: AUTO_CHECKIN_METHOD_IDS.LunaAiDailyCheckIn,
+          },
+        }}
+      />,
+    )
+    expect(screen.getByRole("button", summary)).toHaveTextContent("+$4.25")
+    expect(screen.queryByText("+$10.50")).toBeNull()
   })
 
   it("页面保持打开时在 Chatflows 重置瞬间移除摘要和已展开的奖励", () => {

@@ -31,6 +31,10 @@ import {
   isCheckInMethodStatusCurrent,
 } from "~/services/checkin/autoCheckin/domain"
 import {
+  canAutomaticallyRetryCheckinResult,
+  isRetryableCheckinResult,
+} from "~/services/checkin/autoCheckin/execution/resultPolicy"
+import {
   getAutoCheckinCandidateMethodIds,
   getCheckInMethodNextPeriodResetAt,
   getCheckInMethodStatusPeriodKey,
@@ -44,7 +48,10 @@ import {
   isCheckInObservationCurrent,
 } from "~/services/checkin/statusObservation"
 import type { DisplaySiteData, SiteAccount } from "~/types"
-import type { CheckinAccountResult } from "~/types/autoCheckin"
+import {
+  CHECKIN_RESULT_STATUS,
+  type CheckinAccountResult,
+} from "~/types/autoCheckin"
 import type { CheckInMethodId, CheckInMethodStatus } from "~/types/checkIn"
 import {
   createUnixDayKeyFormatter,
@@ -431,28 +438,46 @@ function sharedAwardPeriod(
   return { siteDay: previousDay || incomingDay }
 }
 
-/** 兼容未持久化方法标识的旧记录。 */
+type AwardOwner = Pick<
+  SiteAccount,
+  "site_type" | "site_url" | "checkIn" | "authType"
+>
+
+/** 旧记录可能缺少方法标识，已知的方法仍须属于当前账号。 */
 function sameAwardOwner(
   previous: CheckinAccountResult,
   incoming: CheckinAccountResult,
+  account?: AwardOwner,
 ) {
-  return (
-    previous.accountId === incoming.accountId &&
-    (!previous.methodId ||
-      !incoming.methodId ||
-      previous.methodId === incoming.methodId)
+  if (previous.accountId !== incoming.accountId) return false
+  if (
+    previous.methodId &&
+    incoming.methodId &&
+    previous.methodId !== incoming.methodId
   )
+    return false
+  const methodId = incoming.methodId ?? previous.methodId
+  if (!account || !isCheckInMethodId(methodId)) return true
+  return ownsMethod(methodId, {
+    siteType: account.site_type,
+    baseUrl: account.site_url,
+    checkIn: account.checkIn,
+    authType: account.authType,
+  })
 }
 
 /** 只有同一账号、同一方法、同一周期的记录才可共享奖励凭据。 */
 export function preserveCheckinAwards(
   previous: CheckinAccountResult | undefined,
   incoming: CheckinAccountResult,
-  { preferPreviousResult = false }: { preferPreviousResult?: boolean } = {},
+  {
+    account,
+    preferPreviousResult = false,
+  }: { account?: AwardOwner; preferPreviousResult?: boolean } = {},
 ): CheckinAccountResult {
   if (!previous) return incoming
   const selected = preferPreviousResult ? previous : incoming
-  if (!sameAwardOwner(previous, incoming)) return selected
+  if (!sameAwardOwner(previous, incoming, account)) return selected
   const { methodId = previous.methodId } = incoming
   const resetTimeZone =
     selected.resetTimeZone ?? incoming.resetTimeZone ?? previous.resetTimeZone
@@ -463,6 +488,27 @@ export function preserveCheckinAwards(
     resetTimeZone,
     siteDay: period.siteDay,
   })
+}
+
+/** 回填方法只可收紧重试资格，不能重新开放已禁止的重试。 */
+function withAwardMethod(
+  result: CheckinAccountResult,
+  methodId?: string,
+): CheckinAccountResult {
+  if (!methodId || result.methodId) return result
+  if (
+    result.status === CHECKIN_RESULT_STATUS.FAILED ||
+    result.status === CHECKIN_RESULT_STATUS.UNCERTAIN
+  ) {
+    return {
+      ...result,
+      methodId,
+      retryable:
+        isRetryableCheckinResult(result) &&
+        canAutomaticallyRetryCheckinResult(result, methodId),
+    }
+  }
+  return { ...result, methodId }
 }
 
 /** 合并已确认奖励和本地执行凭据，保留选定记录的执行状态。 */
@@ -494,8 +540,8 @@ function mergeAwardReceipts(
     ? previousAwards
     : mergeConfirmedAwards(previousAwards, incomingAwards)
   return {
-    ...selected,
-    ...(methodId && siteDay ? { methodId, siteDay } : {}),
+    ...withAwardMethod(selected, methodId),
+    ...(siteDay ? { siteDay } : {}),
     ...(resetTimeZone ? { resetTimeZone } : {}),
     awards,
     awardExecutionReceiptIds: [

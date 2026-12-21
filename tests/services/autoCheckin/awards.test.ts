@@ -22,8 +22,17 @@ import {
   readCheckinAwards,
   selectCurrentCheckinAwardsResult,
 } from "~/services/checkin/autoCheckin/awards"
+import {
+  canAutomaticallyRetryCheckinResult,
+  isRetryableCheckinResult,
+} from "~/services/checkin/autoCheckin/execution/resultPolicy"
+import { mergeRunResults } from "~/services/checkin/autoCheckin/scheduling/retryQueue"
 import { AuthTypeEnum } from "~/types/auth"
-import { CHECKIN_RESULT_STATUS } from "~/types/autoCheckin"
+import {
+  AUTO_CHECKIN_SKIP_REASON,
+  CHECKIN_RECONCILIATION_OUTCOME,
+  CHECKIN_RESULT_STATUS,
+} from "~/types/autoCheckin"
 import type { CheckInMethodId, CheckInMethodStatus } from "~/types/checkIn"
 import {
   formatLocalDayKey,
@@ -276,6 +285,134 @@ describe("check-in award presentation facts", () => {
       expect(select(luna, browser, localNow)).toBe(luna)
     },
   )
+
+  const lunaAccount = {
+    site_type: SITE_TYPES.SUB2API,
+    site_url: "https://luna-ai.shop",
+    authType: AuthTypeEnum.AccessToken,
+    checkIn: buildCheckInConfig(),
+  }
+  const skipped = {
+    accountId: "account",
+    accountName: "Test",
+    status: CHECKIN_RESULT_STATUS.SKIPPED,
+    timestamp: localNow + 1,
+  }
+  const failed = {
+    ...skipped,
+    status: CHECKIN_RESULT_STATUS.FAILED,
+    reasonCode: AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR,
+    retryable: true,
+  }
+  const freeApi = AUTO_CHECKIN_METHOD_IDS.FreeApiDailyCheckIn
+  const tokenSite = {
+    siteType: lunaAccount.site_type,
+    baseUrl: lunaAccount.site_url,
+    authType: lunaAccount.authType,
+    checkIn: lunaAccount.checkIn,
+  }
+  it.each([
+    { old: receipt(localNow, freeApi), next: skipped },
+    {
+      old: { ...receipt(localNow, gogogo), siteDay: "2026-12-20" },
+      next: failed,
+    },
+  ])(
+    "Luna Cookie 不把旧方法奖励写回无方法的 $next.status 结果",
+    ({ old, next }) => {
+      const account = { ...lunaAccount, authType: AuthTypeEnum.Cookie }
+      expect(select(old, tokenSite, localNow)).toBe(old)
+      const browser = { ...tokenSite, authType: account.authType }
+      expect(select(old, browser, localNow)).toBeUndefined()
+      const result = preserveCheckinAwards(old, next, { account })
+      expect(select(result, browser, next.timestamp)).toBeUndefined()
+      expect(isRetryableCheckinResult(result)).toBe(
+        canAutomaticallyRetryCheckinResult(result, result.methodId),
+      )
+      expect(result).toEqual(next)
+    },
+  )
+
+  it("同一认证方式下跳过仍保留无站点日期的 FreeApi 奖励及方法", () => {
+    const old = receipt(localNow, freeApi)
+    const result = preserveCheckinAwards(old, skipped, { account: lunaAccount })
+    expect(result).toMatchObject({
+      ...skipped,
+      methodId: freeApi,
+      awards: old.awards,
+    })
+    expect(result).not.toHaveProperty("siteDay")
+    expect(select(result, tokenSite, skipped.timestamp)).toBe(result)
+  })
+
+  it("同一认证方式下回填轻享奖励和方法后不再允许自动重试", () => {
+    const old = { ...receipt(localNow, gogogo), siteDay: "2026-12-20" }
+    const result = preserveCheckinAwards(old, failed, { account: lunaAccount })
+    expect(result).toMatchObject({
+      ...failed,
+      retryable: false,
+      methodId: gogogo,
+      siteDay: old.siteDay,
+      awards: old.awards,
+    })
+    expect(isRetryableCheckinResult(result)).toBe(false)
+    expect(
+      mergeRunResults({
+        today: "2026-12-20",
+        enabled: true,
+        maxAttempts: 3,
+        current: {
+          day: "2026-12-20",
+          pendingAccountIds: [result.accountId],
+          attemptsByAccount: { account: 1 },
+        },
+        results: { account: result },
+        replacePendingWithResults: false,
+      }),
+    ).toEqual({
+      day: "2026-12-20",
+      pendingAccountIds: [],
+      attemptsByAccount: { account: 1 },
+    })
+  })
+
+  it("支持重试的方法保留网络失败的重试资格，不放开已禁止的未确认结果", () => {
+    const old = receipt(localNow, newApi)
+    expect(preserveCheckinAwards(old, failed)).toMatchObject({
+      methodId: newApi,
+      retryable: true,
+    })
+    const uncertain = {
+      ...failed,
+      status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+      reconciliation: CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE,
+      retryable: false,
+    }
+    expect(preserveCheckinAwards(old, uncertain)).toMatchObject({
+      methodId: newApi,
+      retryable: false,
+    })
+  })
+
+  it("当前记录较新且无方法时也拒绝迟到的异模式奖励", () => {
+    const account = { ...lunaAccount, authType: AuthTypeEnum.Cookie }
+    expect(
+      preserveCheckinAwards(failed, receipt(localNow, freeApi), {
+        account,
+        preferPreviousResult: true,
+      }),
+    ).toBe(failed)
+  })
+
+  it("同账号改选其他方法或站点后，跳过记录不继承旧奖励", () => {
+    const old = receipt(localNow, freeApi)
+    for (const account of [
+      { ...lunaAccount, checkIn: withStatus(gogogo) },
+      { ...lunaAccount, site_type: SITE_TYPES.NEW_API },
+    ]) {
+      expect(preserveCheckinAwards(old, skipped, { account })).toBe(skipped)
+    }
+  })
 
   it("排除方法已切换、站点不匹配或已探明不支持的记录", () => {
     const result = receipt(reset, chatflows)
