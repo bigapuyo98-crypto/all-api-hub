@@ -17,3 +17,5 @@ Status: ready-for-agent
 补充提交 05d45d587 统一空方法与缺失方法的归属校验。2,383 文件 41,188 例通过，16 例条件用例已另验，Chromium 84 例通过。该提交的[增量门](../artifacts/merge/round2/gate-z/summary.json)仍因基线未捕获异常退出 1，[独立副本](../artifacts/merge/round2/mutation-final.log)检出 21 个变异，0 存活。首次推送前复查发现上游前进到 626e71089，尚未写远端。新增网页协助与通知场景在合并前 2 过 5 败，合并后 54 个文件 1,929 例通过。最终推送与构建按[第二轮验收记录](../artifacts/merge/acceptance.md)所列提交及各运行链接核对，待独立复签。
 
 2026-12-22，46c13351e 合入 626e71089，dabb63fd3 仅为原生签到的双账号用例计入同站等待，并断言连续请求间隔至少 55 秒。已普通推送 origin/dev 从 8ab127195 到 dabb63fd3。全量 41,250 过、0 败、16 条件用例已补验，Chromium 114 过、Firefox 8 过。[完整差分质量门](../artifacts/merge/round2/gate-x-dev/summary.json)未通过，69 组重复均与上游相同，变异检查超时。用仓库所属账号向 dev 派发 Quality、Test、E2E 和 Permission warnings 均返回 HTTP 422，未创建运行。仓库 API 同时显示 enabled 为 true，CircleCI 项目未找到。远端构建 BLOCKED，未发布。推送后上游新增 797112c70 的中英日说明，此次追加三份原文与本票。最终 SHA、工作流状态及可用的运行链接见[验收记录](../artifacts/merge/acceptance.md)。
+
+随后合入上游 ac038beed 的模型来源、报价和缓存更新。82ff5ea85 保留九语资源、模型名复制和金额口径，定向 5,499 过，整仓 41,290 过、16 例条件跳过后另验通过，Firefox 8 过。Chromium 119 过 1 败，MidCode 用量卡片展示两位人民币金额，已将两个过时断言改成与页面一致的精确文本校验，保留原始金额数据和删除保护。另合入 c94a80c29 的英日签到提醒文档。最终提交、完整复测、推送与远端构建阻塞证据以[验收表最新记录](../artifacts/merge/acceptance.md)为准。
