@@ -67,6 +67,7 @@ export interface AccountSyncedProfileSnapshot {
   lifetimeUsedUsd?: AccountObservedMetric<string>
   lifetimeRequestCount?: AccountObservedMetric<number>
   userGroup?: AccountObservedMetric<string>
+  previousUserGroup?: AccountObservedMetric<string>
   availableModels?: AccountObservedMetric<string[]>
 }
 

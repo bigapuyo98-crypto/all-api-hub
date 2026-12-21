@@ -30,6 +30,24 @@ import {
   MONEY_DECIMAL_PLACES,
 } from "~/utils/core/money"
 
+/** 未收到原生观测且没有有效签到收入时才沿用站点的不可用原因。 */
+function cashflowAvailability(
+  site: DisplaySiteData,
+  cashflow: AccountCashflowMetric,
+  projection: ConsumptionProjection,
+) {
+  const facts =
+    cashflow === ACCOUNT_CASHFLOW_METRICS.Consumption
+      ? site.settledConsumption
+      : site.reportedIncome
+  const availability = site.todayStatsAvailability[cashflow]
+  return !facts?.length &&
+    !projection.groups.length &&
+    availability.status === ACCOUNT_TODAY_METRIC_STATUSES.Unavailable
+    ? availability
+    : undefined
+}
+
 /** Resolve the same value, availability and evidence for the summary and ledger. */
 export function useAccountCashflow(
   site: DisplaySiteData,
@@ -49,8 +67,6 @@ export function useAccountCashflow(
     const label = consumption
       ? t("list.header.todayConsumption")
       : t("list.header.todayIncome")
-    const facts = consumption ? site.settledConsumption : site.reportedIncome
-    const availability = site.todayStatsAvailability[cashflow]
     const displayed = selectDisplayCashflow(
       projection,
       displayCurrency,
@@ -58,10 +74,7 @@ export function useAccountCashflow(
     )
     const presentation = getTodayMetricPresentation(
       displayed.value,
-      !facts?.length &&
-        availability.status === ACCOUNT_TODAY_METRIC_STATUSES.Unavailable
-        ? availability
-        : displayed.coverage,
+      cashflowAvailability(site, cashflow, projection) ?? displayed.coverage,
     )
     const reference = projection.references?.[0]
     const value = reference?.amount[referenceCurrency] ?? presentation.value

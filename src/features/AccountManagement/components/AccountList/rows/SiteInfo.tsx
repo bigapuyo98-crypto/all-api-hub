@@ -12,6 +12,7 @@ import { SiteInfoCheckInIndicators } from "~/features/AccountManagement/componen
 import { SiteInfoDetails } from "~/features/AccountManagement/components/AccountList/rows/SiteInfoDetails"
 import { SiteInfoHealthIndicator } from "~/features/AccountManagement/components/AccountList/rows/SiteInfoHealthIndicator"
 import { SiteInfoHighlightedText } from "~/features/AccountManagement/components/AccountList/rows/SiteInfoHighlightedText"
+import { SiteTypeAndUserGroup } from "~/features/AccountManagement/components/AccountList/rows/SiteTypeAndUserGroup"
 import { useAccountDataContext } from "~/features/AccountManagement/data/AccountDataContext"
 import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
 import { useLdohSiteLookupContext } from "~/features/LdohSiteLookup/hooks/LdohSiteLookupContext"
@@ -89,7 +90,6 @@ export default function SiteInfo({
   const isRefreshLocked = isRefreshing || activeRefreshTarget !== null
   const isAccountDisabled = site.disabled === true
   const ldohSearchUrl = getLdohSearchUrlForAccountUrl(site.baseUrl)
-  const siteTypeLabel = t("list.site.siteType")
   const openSiteTooltip =
     site.name && site.name.trim() !== (site.baseUrl ?? "").trim()
       ? `${t("actions.openSite")}: ${site.name} (${site.baseUrl})`
@@ -189,8 +189,8 @@ export default function SiteInfo({
       </div>
 
       <div className="min-w-0 flex-1 @max-sm/account-row:contents">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-density-1 sm:gap-x-2 @max-sm/account-row:col-span-2 @max-sm/account-row:col-start-2 @max-sm/account-row:row-start-1 @max-sm/account-row:flex-col @max-sm/account-row:items-start @max-sm/account-row:self-start @max-sm/account-row:overflow-x-clip">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-density-1-5">
+        <div className="@container/site-heading flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-density-1 sm:gap-x-2 @max-sm/account-row:col-span-2 @max-sm/account-row:col-start-2 @max-sm/account-row:row-start-1 @max-sm/account-row:flex-col @max-sm/account-row:items-start @max-sm/account-row:self-start @max-sm/account-row:overflow-x-clip">
+          <div className="flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-density-1-5">
             {(contextBoost || isDetectedAccount) && (
               <Tooltip content={contextHint} anchorAsChild position="top">
                 <Badge
@@ -214,18 +214,7 @@ export default function SiteInfo({
                 {t("list.site.disabled")}
               </Badge>
             )}
-            <Tooltip
-              content={`${siteTypeLabel}: ${site.siteType}`}
-              position="top"
-            >
-              <Badge
-                variant="secondary"
-                size="sm"
-                className="max-w-[10rem] shrink-0 truncate whitespace-nowrap"
-              >
-                {site.siteType}
-              </Badge>
-            </Tooltip>
+            <SiteTypeAndUserGroup site={site} />
           </div>
 
           <div className="flex min-w-0 items-center gap-x-0.5 gap-y-density-1 sm:gap-x-1 @max-sm/account-row:order-first @max-sm/account-row:min-h-6 @max-sm/account-row:w-full">

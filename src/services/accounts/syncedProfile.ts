@@ -29,16 +29,39 @@ const profileSchema = z.object({
   ),
   lifetimeRequestCount: metric(z.number().int().nonnegative()),
   userGroup: metric(name),
+  previousUserGroup: metric(name).catch(undefined),
   availableModels: metric(
     z.array(name).transform((names) => [...new Set(names)]),
   ),
 })
 
+/** 分组按各自的有效观测时间比较，资料的其他字段可能更新得更晚。 */
+function changedFrom(
+  current?: AccountObservedMetric<string>,
+  previous?: AccountObservedMetric<string>,
+) {
+  if (
+    current &&
+    previous &&
+    previous.observedAt < current.observedAt &&
+    previous.value !== current.value
+  ) {
+    return { value: previous.value, observedAt: previous.observedAt }
+  }
+}
+
 /** 导入的可选资料有误时仍允许读取账号本身。 */
 export function normalizeSyncedProfile(
   raw: unknown,
 ): AccountSyncedProfileSnapshot | undefined {
-  return profileSchema.safeParse(raw).data
+  const profile = profileSchema.safeParse(raw).data
+  if (profile?.previousUserGroup) {
+    profile.previousUserGroup = changedFrom(
+      profile.userGroup,
+      profile.previousUserGroup,
+    )
+  }
+  return profile
 }
 
 /** 即使备份中混入其他账号的数据，也不向当前账号展示或合并。 */
@@ -74,12 +97,44 @@ export interface CheckInAccountSync {
   }
 }
 
+/** 重复回执不清除已有变更，读取失败则保留最近两次有效分组。 */
+function mergeGroup(
+  previous: AccountSyncedProfileSnapshot | undefined,
+  read: CheckInAccountSync,
+) {
+  const current = previous?.userGroup
+  const previousUserGroup = previous?.previousUserGroup
+  const { observedAt } = read
+  if (current && observedAt <= current.observedAt)
+    return { userGroup: current, previousUserGroup }
+  const value = name.safeParse(read.userGroup).data
+  if (!value)
+    return {
+      userGroup: current && { ...current, lastKnown: true },
+      previousUserGroup,
+    }
+  const userGroup = { value, observedAt }
+  return { userGroup, previousUserGroup: changedFrom(userGroup, current) }
+}
+
+/** 仅在来源和远端账号保持一致时沿用上一次读取。 */
+function matchingProfile(
+  profile: AccountSyncedProfileSnapshot | undefined,
+  read: CheckInAccountSync,
+) {
+  return profile?.origin === read.origin && profile.userId === read.userId
+    ? profile
+    : undefined
+}
+
 /** 部分读取失败时按字段沿用旧值，保留原观测时间。 */
 export function mergeSyncedProfile(
-  previous: AccountSyncedProfileSnapshot | undefined,
+  saved: AccountSyncedProfileSnapshot | undefined,
   read: CheckInAccountSync,
 ): AccountSyncedProfileSnapshot {
   const { origin, userId, observedAt } = read
+  const previous = matchingProfile(saved, read)
+  if (previous && observedAt < previous.observedAt) return previous
   /** 零值和空列表均是有效的新观测。 */
   function update<T>(value: T | undefined, old?: AccountObservedMetric<T>) {
     if (value !== undefined) return { value, observedAt }
@@ -94,7 +149,7 @@ export function mergeSyncedProfile(
       read.lifetimeRequestCount,
       previous?.lifetimeRequestCount,
     ),
-    userGroup: update(read.userGroup, previous?.userGroup),
+    ...mergeGroup(previous, read),
     availableModels: update(read.availableModels, previous?.availableModels),
   }
 }

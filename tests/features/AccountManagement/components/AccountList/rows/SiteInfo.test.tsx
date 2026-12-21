@@ -421,6 +421,99 @@ describe("SiteInfo", () => {
     )
   })
 
+  const agentRouterProfile = {
+    origin: "https://agentrouter.org",
+    userId: "1",
+    observedAt: 3,
+    userGroup: { value: "default", observedAt: 3 },
+  }
+
+  it("shows the saved Agent Router group without inventing history", () => {
+    const site = buildSite({
+      baseUrl: agentRouterProfile.origin,
+      syncedProfile: agentRouterProfile,
+    })
+    render(<SiteInfo site={site} />)
+    expect(screen.getByText(SITE_TYPES.NEW_API)).toBeVisible()
+    const badge = screen.getByText("D").closest("[data-slot=badge]")
+    expect(badge).toBeVisible()
+    expect(badge).toHaveTextContent(/^D$/)
+    expect(badge).toHaveAttribute("tabindex", "0")
+    expect(badge).toHaveAccessibleDescription(
+      "account:profile.userGroup: default",
+    )
+    expect(badge).not.toHaveTextContent("→")
+  })
+
+  it("keeps both names accessible when group initials match", async () => {
+    const user = userEvent.setup()
+    const site = buildSite({
+      baseUrl: agentRouterProfile.origin,
+      syncedProfile: {
+        ...agentRouterProfile,
+        previousUserGroup: { value: "developer", observedAt: 1 },
+      },
+    })
+    render(<SiteInfo site={site} />)
+    const badge = screen.getByText("D → D").closest("[data-slot=badge]")!
+    expect(badge).toHaveTextContent(/^D → D$/)
+    expect(badge).toHaveAccessibleDescription(
+      "account:profile.userGroup: developer → default",
+    )
+    await user.hover(badge)
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "developer → default",
+    )
+  })
+
+  it("labels a retained group as last known without inventing a new change", () => {
+    const site = buildSite({
+      baseUrl: agentRouterProfile.origin,
+      syncedProfile: {
+        ...agentRouterProfile,
+        userGroup: { value: "default", observedAt: 2, lastKnown: true },
+      },
+    })
+    render(<SiteInfo site={site} />)
+    const badge = screen.getByText("D").closest("[data-slot=badge]")
+    expect(badge).toBeVisible()
+    expect(badge).toHaveTextContent(/^D$/)
+    expect(badge).toHaveAccessibleDescription(
+      /default.*account:financial.lastKnown/,
+    )
+    expect(badge).not.toHaveTextContent("→")
+  })
+
+  it.each([
+    { siteType: SITE_TYPES.SUB2API },
+    { baseUrl: "https://example.com" },
+    { baseUrl: "https://ps.air-outer.com" },
+    { userId: "2" },
+    { syncedProfile: undefined },
+    { syncedProfile: { ...agentRouterProfile, userGroup: undefined } },
+    {
+      syncedProfile: {
+        ...agentRouterProfile,
+        userGroup: { value: "  ", observedAt: 3 },
+      },
+    },
+  ])(
+    "hides profile group without a matching Agent Router account %j",
+    (override) => {
+      render(
+        <SiteInfo
+          site={buildSite({
+            baseUrl: agentRouterProfile.origin,
+            syncedProfile: agentRouterProfile,
+            ...override,
+          })}
+        />,
+      )
+      expect(screen.queryByText(/account:profile.userGroup/)).toBeNull()
+      expect(screen.queryByText("D")).toBeNull()
+    },
+  )
+
   it("renders plain tags without search highlights", () => {
     render(<SiteInfo site={buildSite({ tags: ["team", "backup"] })} />)
 

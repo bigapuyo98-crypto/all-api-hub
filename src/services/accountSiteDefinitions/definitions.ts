@@ -55,7 +55,7 @@ import {
   ACCOUNT_SITE_TOKEN_FORM_NETWORK_LIMIT_POLICIES,
   MODEL_LIST_ROUTE_DETAILS,
 } from "~/services/accounts/accountSiteProfile/contracts"
-import { createUnsupportedTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStats"
+import { createUnsupportedTodayStatsAvailability } from "~/services/accounts/metrics/todayStatsAvailability"
 import { REDEMPTION_CODE_KINDS } from "~/services/redemption/utils/redemptionCode"
 import {
   ACCOUNT_TODAY_METRIC_REASONS,

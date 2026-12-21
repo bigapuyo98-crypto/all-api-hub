@@ -77,7 +77,9 @@ export function coerceAccountIdentity(
 
 /** 同源同用户的未知站点可自动识别为具体类型，镜像之间不沿用资料。 */
 export function isSameRemoteAccountEndpoint(
-  next: SiteAccount,
+  next: Pick<SiteAccount, "site_type" | "site_url"> & {
+    account_info: Pick<SiteAccount["account_info"], "id">
+  },
   previous: Pick<SiteAccount, "site_type"> & { origin: string; userId: string },
 ) {
   return (

@@ -21,6 +21,10 @@ import {
   financialConsumptionFactSchema,
   type FinancialConsumptionFact,
 } from "~/services/amounts/usage"
+import {
+  checkInIncomeCredits,
+  type AwardIncomeAccount,
+} from "~/services/checkin/autoCheckin/awardIncome"
 import type {
   AccountMetricCoverage,
   CurrencyAmount,
@@ -431,12 +435,33 @@ export function getDisplayConsumptionProjection(
   return { ...projection, ...(references.length ? { references } : {}) }
 }
 
-/** Reported credits use their own facts; they are never inferred from balance changes or use. */
+/** 过期原生流水只供查阅，不进入当日合计。 */
+function retainedIncome(account: Pick<DisplaySiteData, "reportedIncome">) {
+  return (account.reportedIncome ?? []).flatMap((value) => {
+    const fact = financialIncomeFactSchema.safeParse(value).data
+    if (
+      !fact ||
+      fact.asset.kind === ASSET_KINDS.Unknown ||
+      fact.amount.status !== OBSERVATION_STATUSES.Stale
+    )
+      return []
+    return [
+      {
+        amount: { asset: fact.asset, value: fact.amount.value },
+        observedAt: fact.amount.observedAt,
+        window: fact.window,
+      },
+    ]
+  })
+}
+
+/** 已确认的钱包奖励与原生流水共享当日窗口，余额变化不参与计算。 */
 export function getDisplayIncomeProjection(
-  accounts: readonly (Pick<
-    DisplaySiteData,
-    "id" | "disabled" | "excludeFromTodayIncome" | "reportedIncome"
-  > &
+  accounts: readonly (AwardIncomeAccount &
+    Pick<
+      DisplaySiteData,
+      "disabled" | "excludeFromTodayIncome" | "reportedIncome"
+    > &
     Partial<
       Pick<
         DisplaySiteData,
@@ -445,6 +470,9 @@ export function getDisplayIncomeProjection(
     >)[],
   asOf = Date.now(),
 ): ConsumptionProjection {
+  const eligible = accounts.filter(
+    (account) => !account.disabled && !account.excludeFromTodayIncome,
+  )
   const projection = projectPeriodAmounts(
     accounts.map((account) => ({
       id: account.id,
@@ -463,34 +491,20 @@ export function getDisplayIncomeProjection(
       const parsed = financialIncomeFactSchema.safeParse(value)
       return parsed.success ? parsed.data : undefined
     },
+    (nativeIds, window) =>
+      checkInIncomeCredits(eligible, nativeIds, asOf, window),
   )
-  const references = accounts.flatMap((account) =>
-    !account.disabled &&
-    !account.excludeFromTodayIncome &&
+  const missing = new Set(
+    projection.excludedAccounts.map(({ accountId }) => accountId),
+  )
+  const references = eligible.flatMap((account) =>
+    missing.has(account.id) &&
     !hasRecordedCashflowAmount(account.reportedIncome) &&
     account.referenceIncome
       ? [currentReference(account.referenceIncome, account.id, asOf)]
       : [],
   )
-  const retained = accounts.flatMap((account) =>
-    account.disabled || account.excludeFromTodayIncome
-      ? []
-      : (account.reportedIncome ?? []).flatMap((value) => {
-          const parsed = financialIncomeFactSchema.safeParse(value)
-          const fact = parsed.success ? parsed.data : undefined
-          return fact &&
-            fact.asset.kind !== ASSET_KINDS.Unknown &&
-            fact.amount.status === OBSERVATION_STATUSES.Stale
-            ? [
-                {
-                  amount: { asset: fact.asset, value: fact.amount.value },
-                  observedAt: fact.amount.observedAt,
-                  window: fact.window,
-                },
-              ]
-            : []
-        }),
-  )
+  const retained = eligible.flatMap(retainedIncome)
   return {
     ...projection,
     ...(references.length ? { references } : {}),
@@ -498,7 +512,22 @@ export function getDisplayIncomeProjection(
   }
 }
 
-/** Native period arithmetic is shared, while each caller validates its own domain facts. */
+/** 有明确钱包身份时，按远端范围合并不同本地副本。 */
+function periodScopeKey(scope: FinancialConsumptionFact["scope"]) {
+  return usageScopeKey(
+    { ...scope, routes: scope.routes ?? { kind: SCOPE_SELECTION_KINDS.All } },
+    !(scope.walletId || scope.organizationId || scope.workspaceId),
+  )
+}
+
+type PeriodCandidate = {
+  id: string
+  fact: Omit<FinancialConsumptionFact, "settlement">
+  value: string
+  deduplicationKey?: string
+}
+
+/** 原生流水和补充记录各自校验来源，按相同的期间与资产聚合。 */
 function projectPeriodAmounts(
   accounts: readonly {
     id: string
@@ -510,9 +539,11 @@ function projectPeriodAmounts(
     pendingRefresh?: boolean
   }[],
   asOf: number,
-  parse: (
-    value: unknown,
-  ) => Omit<FinancialConsumptionFact, "settlement"> | undefined,
+  parse: (value: unknown) => PeriodCandidate["fact"] | undefined,
+  supplement?: (
+    nativeIds: ReadonlySet<string>,
+    window: FinancialConsumptionFact["window"],
+  ) => PeriodCandidate[],
 ): ConsumptionProjection {
   const enabled = accounts.filter(
     (account) => !account.disabled && !account.excludedBySettings,
@@ -530,7 +561,7 @@ function projectPeriodAmounts(
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const incomplete = new Set<string>()
   const excluded = new Map<string, PeriodExclusionReason>()
-  const candidates = enabled.flatMap((account) =>
+  const native = enabled.flatMap((account) =>
     (account.observations ?? []).flatMap((value) => {
       const fact = parse(value)
       if (!fact) {
@@ -573,6 +604,14 @@ function projectPeriodAmounts(
       return [{ id: account.id, fact, value: fact.amount.value }]
     }),
   )
+  // 只为没有合格原生流水的账号补充钱包入账，使用限制仍保留在原回执上。
+  const credits =
+    supplement?.(new Set(native.map(({ id }) => id)), {
+      start: localStart.getTime(),
+      end: localEnd.getTime(),
+      timeZone,
+    }) ?? []
+  const candidates: PeriodCandidate[] = [...native, ...credits]
   const groups: ConsumptionGroup[] = []
   const amount = { USD: 0, CNY: 0 }
   const nativeComplete = new Set<string>()
@@ -617,17 +656,7 @@ function projectPeriodAmounts(
     for (const candidate of matching) {
       const { fact } = candidate
       const key = JSON.stringify([
-        usageScopeKey(
-          {
-            ...fact.scope,
-            routes: fact.scope.routes ?? { kind: SCOPE_SELECTION_KINDS.All },
-          },
-          !(
-            fact.scope.walletId ||
-            fact.scope.organizationId ||
-            fact.scope.workspaceId
-          ),
-        ),
+        candidate.deduplicationKey ?? periodScopeKey(fact.scope),
         fact.window,
       ])
       const previous = seen.get(key)

@@ -7,6 +7,10 @@ import { accountPresentation } from "~/services/accounts/accountStorage/accountP
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/accountDefaults"
 import { resolveAccountTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStatsResolver"
+import {
+  mergeSyncedProfile,
+  normalizeSyncedProfile,
+} from "~/services/accounts/syncedProfile"
 import { buildNewApiBalanceObservation } from "~/services/apiService/newApiFamily/default/accountData"
 import { incomeSource } from "~/services/apiService/newApiFamily/default/incomeLogParsing"
 import * as history from "~/services/history/dailyBalanceHistory/capture"
@@ -115,6 +119,106 @@ it("refreshes an unclassified AgentRouter wallet in USD while preserving the reg
   ).toBe(true)
   expect((await read()).account_info.syncedProfile).toBeUndefined()
 })
+it("只在更新的有效分组变化时保存前次观测，重载和重复观测保留提示", async () => {
+  const { input, read } = await setup()
+  const observe = async (userGroup: string, offset: number) => {
+    await accountMutations.updateAccountFromCheckInSync({
+      ...input,
+      observedAt: observedAt + offset,
+      userGroup,
+    })
+    return accountPresentation.convertToDisplayData(await read()).syncedProfile
+  }
+  const initial = await observe("default", 0)
+  expect(initial?.userGroup).toEqual({ value: "default", observedAt })
+  expect(initial?.previousUserGroup).toBeUndefined()
+  const changed = await observe("vip", 1)
+  expect(changed).toMatchObject({
+    previousUserGroup: { value: "default", observedAt },
+    userGroup: { value: "vip", observedAt: observedAt + 1 },
+  })
+  expect(await observe("vip", 1)).toEqual(changed)
+  expect(await observe("other", 1)).toEqual(changed)
+  expect(await observe("default", 0)).toEqual(changed)
+  const confirmed = await observe("vip", 2)
+  expect(confirmed?.previousUserGroup).toBeUndefined()
+  expect(confirmed?.userGroup).toEqual({
+    value: "vip",
+    observedAt: observedAt + 2,
+  })
+})
+
+it.each([undefined, "", "  "])(
+  "分组读取失败或为空 %s 时只标记上次有效值，下一次变化仍以它为准",
+  async (userGroup) => {
+    const { input, read } = await setup()
+    await accountMutations.updateAccountFromCheckInSync({
+      ...input,
+      userGroup: "default",
+    })
+    await accountMutations.updateAccountFromCheckInSync({
+      ...input,
+      userGroup,
+      observedAt: observedAt + 1,
+      lifetimeRequestCount: 3,
+    })
+    const retained = (await read()).account_info.syncedProfile
+    expect(retained).toMatchObject({
+      userGroup: { value: "default", observedAt, lastKnown: true },
+      lifetimeRequestCount: { value: 3 },
+    })
+    expect(retained?.previousUserGroup).toBeUndefined()
+    await accountMutations.updateAccountFromCheckInSync({
+      ...input,
+      userGroup: " vip ",
+      observedAt: observedAt + 2,
+    })
+    const changed = (await read()).account_info.syncedProfile
+    expect(changed?.previousUserGroup).toEqual({ value: "default", observedAt })
+    expect(changed?.userGroup?.value).toBe("vip")
+  },
+)
+
+it.each([
+  undefined,
+  { value: 3, observedAt: 1 },
+  { value: " ", observedAt: 1 },
+  { value: "vip", observedAt: -1 },
+  { value: "vip", observedAt: 2 },
+  { value: "vip", observedAt: 3 },
+  { value: " default ", observedAt: 1 },
+])("导入忽略无效或缺少的旧分组 %j，保留当前资料", (previousUserGroup) => {
+  const profile = {
+    origin,
+    userId: "1",
+    observedAt: 4,
+    userGroup: { value: "default", observedAt: 2 },
+    lifetimeRequestCount: { value: 0, observedAt: 4 },
+  }
+  expect(normalizeSyncedProfile({ ...profile, previousUserGroup })).toEqual(
+    profile,
+  )
+})
+
+it.each([{ userId: "2" }, { origin: "https://ps.air-outer.com" }])(
+  "不沿用其他用户或镜像 %j 的旧分组",
+  (other) => {
+    const previous = {
+      ...target,
+      ...other,
+      userGroup: { value: "default", observedAt },
+    }
+    const result = mergeSyncedProfile(previous, {
+      ...target,
+      accountId: "current",
+      observedAt: observedAt + 1,
+      userGroup: "vip",
+    })
+    expect(result.userGroup?.value).toBe("vip")
+    expect(result.previousUserGroup).toBeUndefined()
+  },
+)
+
 it("clears a copied profile when a full account edit rebinds the remote user", async () => {
   const { id, input, read } = await setup()
   await accountMutations.updateAccountFromCheckInSync({
