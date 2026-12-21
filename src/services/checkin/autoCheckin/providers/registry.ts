@@ -51,6 +51,7 @@ import {
 } from "~/services/apiService/sub2api/checkin/chatflowsCheckInProtocol"
 import {
   createDaiguaCheckInStatusEndpoint,
+  DAIGUA_CHECK_IN_PAGE_PATH,
   resolveDaiguaCheckInTimezone,
 } from "~/services/apiService/sub2api/checkin/daiguaCheckInProtocol"
 import {
@@ -75,7 +76,12 @@ import {
 } from "~/services/apiService/sub2api/checkin/linxiCheckInProtocol"
 import { createLoxoCheckInStatusEndpoint } from "~/services/apiService/sub2api/checkin/loxoCheckInProtocol"
 import {
+  LUNA_AI_CHECK_IN_PAGE_PATH,
+  LUNA_AI_POINTS_ENDPOINT,
+} from "~/services/apiService/sub2api/checkin/lunaAiCheckInProtocol"
+import {
   createNexaVlinksCheckInStatusEndpoint,
+  NEXAVLINKS_CHECK_IN_PAGE_PATH,
   resolveNexaVlinksCheckInTimezone,
 } from "~/services/apiService/sub2api/checkin/nexavlinksCheckInProtocol"
 import {
@@ -203,6 +209,8 @@ export type CheckInMethodPresentationMetadata = {
 }
 
 interface AutoCheckinMethodDefinitionBase {
+  /** Whether the method consults the web assistance preference. */
+  readonly supportsWebAssist?: boolean
   readonly nativePagePath?: string
   /** Calendar used by the site to reset its daily check-in. Defaults to the device calendar. */
   readonly resetTimeZone?: string
@@ -422,6 +430,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     newAccountCompatibility: false,
   },
   [AUTO_CHECKIN_METHOD_IDS.PmplanDailyCheckIn]: {
+    supportsWebAssist: true,
     id: AUTO_CHECKIN_METHOD_IDS.PmplanDailyCheckIn,
     siteTypes: [SITE_TYPES.PMPLAN],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
@@ -431,6 +440,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     newAccountCompatibility: false,
   },
   [AUTO_CHECKIN_METHOD_IDS.PmApiDailyCheckIn]: {
+    supportsWebAssist: true,
     id: AUTO_CHECKIN_METHOD_IDS.PmApiDailyCheckIn,
     siteTypes: [SITE_TYPES.PMAPI],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
@@ -532,6 +542,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     newAccountCompatibility: true,
   },
   [AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn]: {
+    supportsWebAssist: true,
     discoveryPriority: CHECK_IN_DISCOVERY_PRIORITIES.Generic,
     accountLogin: CHECK_IN_ACCOUNT_LOGIN_MODES.NativePage,
     id: AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
@@ -801,10 +812,12 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     newAccountCompatibility: false,
   },
   [AUTO_CHECKIN_METHOD_IDS.DaiguaDailyCheckIn]: {
+    supportsWebAssist: true,
     // #1622 and .scratch/daigua-checkin/spec.md identify this deployment.
     discoveryOrigins: ["https://api.daigua.icu"],
     presentation: { sourceNameKey: "methods.sources.daigua" },
     id: AUTO_CHECKIN_METHOD_IDS.DaiguaDailyCheckIn,
+    nativePagePath: DAIGUA_CHECK_IN_PAGE_PATH,
     siteTypes: [SITE_TYPES.SUB2API],
     source: {
       kind: AUTO_CHECKIN_METHOD_SOURCE_KINDS.ThirdParty,
@@ -820,6 +833,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     newAccountCompatibility: false,
   },
   [AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn]: {
+    supportsWebAssist: true,
     presentation: { sourceNameKey: "methods.sources.loxo" },
     discoveryOrigins: [LOXO_ORIGIN],
     id: AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn,
@@ -937,6 +951,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     newAccountCompatibility: false,
   },
   [AUTO_CHECKIN_METHOD_IDS.NexaVlinksDailyCheckIn]: {
+    supportsWebAssist: true,
     presentation: { sourceNameKey: "methods.sources.nexavlinks" },
     // Public settings advertised these API addresses on 2026-11-15; the latter
     // addresses are not declarations of console aliases or shared accounts.
@@ -946,6 +961,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
       "https://www.nexavlinks.com",
     ],
     id: AUTO_CHECKIN_METHOD_IDS.NexaVlinksDailyCheckIn,
+    nativePagePath: NEXAVLINKS_CHECK_IN_PAGE_PATH,
     siteTypes: [SITE_TYPES.SUB2API],
     // The dashboard reads and writes `/api/v1/check-in` itself, so the method
     // is probed on every Sub2API candidate like its siblings; no origin gate is
@@ -1079,7 +1095,9 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     newAccountCompatibility: false,
   },
   [AUTO_CHECKIN_METHOD_IDS.LunaAiDailyCheckIn]: {
+    supportsWebAssist: true,
     id: AUTO_CHECKIN_METHOD_IDS.LunaAiDailyCheckIn,
+    nativePagePath: LUNA_AI_CHECK_IN_PAGE_PATH,
     siteTypes: [SITE_TYPES.SUB2API],
     discoveryOrigins: ["https://luna-ai.shop"],
     unknownDiscoveryPriority: CHECK_IN_DISCOVERY_PRIORITIES.Generic,
@@ -1089,7 +1107,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
       sourceName: "Luna AI",
     },
     supportsStatusReadback: true,
-    feedbackStatusRoutes: [{ path: "/api/v1/user/points" }],
+    feedbackStatusRoutes: [{ path: LUNA_AI_POINTS_ENDPOINT }],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -1183,6 +1201,23 @@ export function supportsCheckInStatusReadback(
   return (
     AUTO_CHECKIN_METHOD_DEFINITIONS[methodId].supportsStatusReadback === true
   )
+}
+
+/** Qulink uses a points API even though it shares the New API method ID. */
+export function supportsCheckInWebAssist(
+  methodId: string | null | undefined,
+  siteUrl?: string,
+): boolean {
+  if (!isCheckInMethodId(methodId)) return false
+  if (
+    methodId === AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn &&
+    siteUrl &&
+    isQulinkBaseUrl(siteUrl)
+  )
+    return false
+  const definition: AutoCheckinMethodDefinition =
+    AUTO_CHECKIN_METHOD_DEFINITIONS[methodId]
+  return definition.supportsWebAssist === true
 }
 
 /**
