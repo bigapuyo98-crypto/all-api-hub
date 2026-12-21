@@ -928,13 +928,32 @@ describe("ModelKeyDialog", () => {
   it("waits for the returned reference rather than accepting an unrelated compatible key", async () => {
     const token = { ...TOKEN, id: 8, name: "Returned key" }
     const creation = buildNewApiKeyCreationResult(ACCOUNT, token)
+    const inventory = createDeferred<(typeof TOKEN)[]>()
     fetchAccountTokensMock
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ ...TOKEN, id: 9, name: "Other key" }])
+      .mockReturnValueOnce(inventory.promise)
       .mockResolvedValueOnce([token])
     createKeyMock.mockResolvedValue({ ref: creation.ref, facts: null })
     await beginCreate(ACCOUNT)
-    await waitFor(() => expect(fetchAccountTokensMock).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(fetchAccountTokensMock).toHaveBeenCalledTimes(2))
+    // 仅推进库存重读间隔，避免真实计时与测试框架的等待上限同时到期。
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        inventory.resolve([{ ...TOKEN, id: 9, name: "Other key" }])
+        await vi.advanceTimersByTimeAsync(999)
+      })
+      expect(fetchAccountTokensMock).toHaveBeenCalledTimes(2)
+      expect(
+        screen.queryByRole("button", { name: "common:actions.copyKey" }),
+      ).toBeNull()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(fetchAccountTokensMock).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
     expect(
       await screen.findByRole("button", { name: "common:actions.copyKey" }),
     ).toBeVisible()
