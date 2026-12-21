@@ -447,6 +447,7 @@ type AwardOwner = Pick<
 function sameAwardOwner(
   previous: CheckinAccountResult,
   incoming: CheckinAccountResult,
+  methodId: string | undefined,
   account?: AwardOwner,
 ) {
   if (previous.accountId !== incoming.accountId) return false
@@ -456,7 +457,6 @@ function sameAwardOwner(
     previous.methodId !== incoming.methodId
   )
     return false
-  const methodId = incoming.methodId ?? previous.methodId
   if (!account || !isCheckInMethodId(methodId)) return true
   return ownsMethod(methodId, {
     siteType: account.site_type,
@@ -477,8 +477,8 @@ export function preserveCheckinAwards(
 ): CheckinAccountResult {
   if (!previous) return incoming
   const selected = preferPreviousResult ? previous : incoming
-  if (!sameAwardOwner(previous, incoming, account)) return selected
-  const { methodId = previous.methodId } = incoming
+  const methodId = incoming.methodId || previous.methodId
+  if (!sameAwardOwner(previous, incoming, methodId, account)) return selected
   const resetTimeZone =
     selected.resetTimeZone ?? incoming.resetTimeZone ?? previous.resetTimeZone
   const period = sharedAwardPeriod(previous, incoming, methodId, resetTimeZone)

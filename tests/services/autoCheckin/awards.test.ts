@@ -404,6 +404,57 @@ describe("check-in award presentation facts", () => {
     ).toBe(failed)
   })
 
+  it("空方法标识不能使旧令牌奖励变成无归属的本地奖励", () => {
+    const old = receipt(localNow, freeApi)
+    const next = { ...skipped, methodId: "" }
+    const account = { ...lunaAccount, authType: AuthTypeEnum.Cookie }
+    expect(preserveCheckinAwards(old, next, { account })).toBe(next)
+    expect(
+      preserveCheckinAwards(old, next, { account: lunaAccount }),
+    ).toMatchObject({
+      methodId: freeApi,
+      awards: old.awards,
+    })
+  })
+
+  it("回填非幂等方法后，未确认结果也不能继续自动重试", () => {
+    const uncertain = {
+      ...failed,
+      status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+      reconciliation: CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE,
+    }
+    const result = preserveCheckinAwards(
+      receipt(localNow, freeApi),
+      uncertain,
+      { account: lunaAccount },
+    )
+    expect(result).toMatchObject({
+      ...uncertain,
+      methodId: freeApi,
+      retryable: false,
+    })
+    expect(isRetryableCheckinResult(result)).toBe(false)
+  })
+
+  it("旧回执没有方法时不虚构方法或重试标记", () => {
+    const old = receipt(localNow)
+    const result = preserveCheckinAwards(old, skipped, { account: lunaAccount })
+    expect(result.awards).toEqual(old.awards)
+    expect(result).not.toHaveProperty("methodId")
+    expect(result).not.toHaveProperty("retryable")
+  })
+
+  it("保留已有方法的历史失败行，不为旧记录补写重试决定", () => {
+    const old = receipt(localNow, newApi)
+    const result = preserveCheckinAwards(old, {
+      ...skipped,
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      methodId: newApi,
+    })
+    expect(result.awards).toEqual(old.awards)
+    expect(result).not.toHaveProperty("retryable")
+  })
+
   it("同账号改选其他方法或站点后，跳过记录不继承旧奖励", () => {
     const old = receipt(localNow, freeApi)
     for (const account of [
