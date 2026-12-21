@@ -26,6 +26,8 @@ Sites built on mainstream open-source LLM API management and distribution system
 | ModelFlare               | A high-performance AI model relay platform derived from New API.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | —                                                                                                                                                                        |
 | v-api                    | A powerful intermediate platform based on the secondary development of one-api.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | No data available                                                                                                                                                        |
 | Qulink | A points-based model relay with New API-compatible accounts. | — |
+| Weiwan | An AI model relay that charges points per call. Mujian and Manliao use the same architecture. | — |
+| Luna AI | An AI model relay built on Sub2API with a model catalog and a points system. | — |
 
 ### Independent Platforms and Commercial Relays
 
@@ -63,6 +65,8 @@ AI model platforms and relay services with independent account systems, dedicate
 | Refable AI | A hosted AI model relay platform with multi-protocol-compatible endpoints, account balance and native key management. | — |
 | MidCode | Independent AI API aggregation gateway with multi-protocol model access, credit billing, group routing and key management. | [Website](https://midcode.cc/) |
 | Router Park | Independent AI relay platform with model APIs and a developer forum. | [Website](https://routerpark.com/) |
+| GPT-GOD | Independent platform offering multi-model chat and APIs compatible with OpenAI and Anthropic. | [Website](https://gptgod.online/) |
+| NofxOne | AI model API platform with points-based usage and developer integration tools. | [Website](https://nofxone.com/) |
 
 ## ❤️ Recommended Sponsored Sites
 

@@ -40,6 +40,7 @@ import {
   ANYROUTER_CONSOLE,
   isAnyRouterConsole,
 } from "~/services/accountSiteDefinitions/deployments"
+import { GPTGOD_WEB_ORIGIN } from "~/services/accountSiteDefinitions/identifiers"
 import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions/registry"
 import {
   balanceSnapshotSchema,
@@ -613,6 +614,14 @@ export function normalizeSiteAccount(raw: SiteAccount): SiteAccount {
   }
 
   delete normalized.passwordAuth
+  if (
+    normalized.site_type !== SITE_TYPES.GPTGOD ||
+    normalized.site_url !== GPTGOD_WEB_ORIGIN ||
+    normalized.authType !== AuthTypeEnum.Cookie ||
+    typeof normalized.gptGodBackupKey !== "string" ||
+    !normalized.gptGodBackupKey.trim()
+  )
+    delete normalized.gptGodBackupKey
   delete normalized.checkIn.loginCheckIn
   upgradeAnyRouterCheckInSelection(normalized)
   delete (normalized as SiteAccount & { can_check_in?: unknown }).can_check_in
@@ -868,6 +877,14 @@ export function applySiteAccountUpdates(params: {
     merged.aimlApiAuth = params.updates
       .aimlApiAuth as SiteAccount["aimlApiAuth"]
   }
+  if (Object.hasOwn(params.updates, "gptGodBackupKey")) {
+    merged.gptGodBackupKey = params.updates.gptGodBackupKey
+  } else if (
+    String(merged.account_info.id) !== String(normalized.account_info.id) ||
+    merged.site_url !== normalized.site_url
+  ) {
+    delete merged.gptGodBackupKey
+  }
   if (Object.prototype.hasOwnProperty.call(params.updates, "login")) {
     merged.login = normalizeAccountLogin(params.updates.login)
   }
@@ -876,6 +893,12 @@ export function applySiteAccountUpdates(params: {
     params.updates.cookieAuth === undefined
   ) {
     delete merged.cookieAuth
+  }
+  if (
+    Object.hasOwn(params.updates, "sub2apiAuth") &&
+    params.updates.sub2apiAuth === undefined
+  ) {
+    delete merged.sub2apiAuth
   }
   // Route overrides are a complete map owned by the draft. Deep-merging it
   // resurrects deleted method entries (and ignores an explicit clear).

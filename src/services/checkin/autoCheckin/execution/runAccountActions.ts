@@ -237,6 +237,7 @@ export async function verifyAccountStatus(
     config: refreshedCheckIn,
     siteType: account.site_type,
     siteUrl: account.site_url,
+    authType: account.authType,
   }
   const queriedStatus = getSelectedCheckInStatus(selection)
   const selectedStatus =
@@ -264,6 +265,7 @@ export async function verifyAccountStatus(
     config: persistedAccount.checkIn,
     siteType: persistedAccount.site_type,
     siteUrl: persistedAccount.site_url,
+    authType: persistedAccount.authType,
   }
   if (resolveSelectedCheckInMethod(persistedSelection) !== selectedMethodId)
     return notSaved()

@@ -284,6 +284,7 @@
         "desc": "刷新账号时仅查询并展示今日签到状态，不会执行签到。",
         "disabled": "站点当前未启用签到功能，自动签到已暂停。",
         "label": "暂无内置签到方式",
+        "manualOnly": "请从账号列表打开站点任务页，按提示手动签到。",
         "pending": "存在候选签到方式，请重新检测以确认当前部署是否支持。",
         "unavailable": "暂时无法读取今天的签到状态。已保留当前签到方式和自动签到设置；必要时请重试或重新登录。",
         "unknown": "暂时无法确认签到方式。请重新检测；若站点修改过签到接口，也可在下方填写「签到接口路径」。",
@@ -341,6 +342,13 @@
         "failed": "无法自动创建密钥。请在 API Keys 页面手动创建后粘贴到这里。",
         "label": "帮我创建管理密钥",
         "unconfirmed": "密钥可能已创建，但未能读回。请先到 API Keys 页面确认，避免重复创建。"
+      },
+      "gptgod": {
+        "backupKeyHelp": "给密钥开启管理权限后粘贴到这里。浏览器会话失效时，它可以读取余额和邀请链接。清空此字段即可解除绑定。",
+        "backupKeyInUse": "已通过备用密钥刷新余额。要签到或管理密钥，请重新登录 GPT-GOD。",
+        "backupKeyInvalid": "无法验证备用密钥。请检查密钥，并确认已开启管理权限。",
+        "backupKeyLabel": "备用管理密钥（选填）",
+        "backupKeyMismatch": "备用密钥必须属于当前 GPT-GOD 账号。"
       },
       "midcode": {
         "guidance": "API 密钥可读取余额、调用统计、密钥与邀请信息，并可创建、调整分组顺序和删除密钥，长期有效。站点控制台登录凭据会一并保存，用于会话内的账户读取；过期后重新登录站点并再次识别即可，已保存的密钥不受影响。",
@@ -484,7 +492,8 @@
     "openLdohSiteList": "打开 LDOH 站点列表",
     "openrouterBootstrap": "创建 OpenRouter 管理密钥",
     "openrouterBootstrapInfo": "此操作会在 OpenRouter 创建新的管理密钥，然后使用该密钥识别并补全账号信息。",
-    "reDetectInfo": "如凭据或站点协议有变化，请先登录同一账号，再点击「重新识别」。识别到其他账号时不会覆盖此配置。"
+    "reDetectInfo": "如凭据或站点协议有变化，请先登录同一账号，再点击「{{action}}」。识别到其他账号时不会覆盖此配置。",
+    "refreshBrowserSession": "请在已打开的标签页登录该站点。连接时可能续期一次网站会话。"
   },
   "login": {
     "automaticRecovery": "自动恢复登录",
@@ -596,7 +605,8 @@
     "creatingOpenRouterManagementKey": "正在创建 OpenRouter 管理密钥...",
     "detecting": "识别中...",
     "manualAdd": "手动添加",
-    "reDetect": "重新识别"
+    "reDetect": "重新识别",
+    "refreshBrowserSession": "刷新并连接浏览器会话"
   },
   "nanoGptCredentials": {
     "eventHistoryUnsupported": "NanoGPT 仅提供汇总用量，不提供逐条用量历史。",
@@ -662,8 +672,8 @@
       "description": "应用配置后，此账号将由 {{fromType}} 切换为 {{targetType}}。",
       "title": "请确认站点协议变更"
     },
-    "preHint": "重新识别会根据当前登录状态更新草稿。只有核验为同一账号后，才会提供站点协议迁移。",
-    "preHintMissingSavedUserId": "此账号尚未记录用户 ID。保存用户 ID 前，重新识别会保留原站点类型。",
+    "preHint": "{{action}}会根据当前登录状态更新草稿。只有核验为同一账号后，才会提供站点协议迁移。",
+    "preHintMissingSavedUserId": "此账号尚未记录用户 ID。保存用户 ID 前，{{action}}会保留原站点类型。",
     "preservedAssets": "余额历史、标签、备注、汇率和自动签到设置均会保留。",
     "saveAndMigrate": "保存并迁移",
     "saved_identity_missing": {
@@ -708,6 +718,7 @@
     },
     "browserCookieSession": "使用此站点的浏览器登录会话，导入 Cookie 为可选操作。会话过期或浏览器切换到其他账号后，请重新登录已保存的账号并刷新。",
     "browserCookieSessionOnly": "使用此浏览器中站点的当前登录状态。请在站点登录已保存的账号后重试。不支持导入 Cookie。",
+    "browserSessionRequiresChromium": "选择「手动添加」，输入 Luna 控制台的访问令牌。如需使用已登录的 Luna 会话，请在 Chrome 或 Edge 中打开本扩展。",
     "cookieWarning": "推荐优先使用访问令牌。Cookie 认证需要导入会话 Cookie，且可能因过期/续期导致失效，需要失效后重新导入；同站点多账号需为每个账号分别导入，非必要不建议使用。",
     "currentLoginAlreadyAdded": "当前登录账号已添加",
     "editNow": "立即编辑",

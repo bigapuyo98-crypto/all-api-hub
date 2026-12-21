@@ -284,6 +284,7 @@
         "desc": "Ao atualizar a conta, o status do check-in de hoje é apenas consultado e exibido. O check-in não é realizado.",
         "disabled": "O site ainda não habilitou o check-in, portanto o check-in automático está pausado.",
         "label": "Nenhum método de check-in integrado confirmado",
+        "manualOnly": "Abra a página de tarefas do site na lista de contas para fazer o check-in manualmente.",
         "pending": "Há um método de check-in candidato. Detecte novamente para confirmar se esta implantação oferece suporte.",
         "unavailable": "O status do check-in de hoje está temporariamente indisponível. O método selecionado e a configuração automática foram mantidos; tente novamente ou faça login outra vez se necessário.",
         "unknown": "Não foi possível confirmar o método de check-in ainda. Detecte novamente ou informe abaixo o caminho da API de check-in caso o site tenha alterado esse endpoint.",
@@ -341,6 +342,13 @@
         "failed": "Não foi possível criar a chave automaticamente. Crie uma na página API Keys e cole aqui.",
         "label": "Criar uma chave de gerenciamento para mim",
         "unconfirmed": "A chave pode ter sido criada, mas não foi possível lê-la. Verifique a página API Keys antes de criar outra."
+      },
+      "gptgod": {
+        "backupKeyHelp": "Ative a permissão de gerenciamento da chave e cole-a aqui. Ela poderá consultar o saldo e o link de convite se a sessão do navegador expirar. Limpe o campo para desvinculá-la.",
+        "backupKeyInUse": "Saldo atualizado com a chave de reserva. Entre no GPT-GOD para fazer check-in e gerenciar chaves.",
+        "backupKeyInvalid": "Não foi possível verificar a chave de reserva. Confira a chave e ative a permissão de gerenciamento.",
+        "backupKeyLabel": "Chave de gerenciamento de reserva (opcional)",
+        "backupKeyMismatch": "A chave de reserva deve pertencer a esta conta do GPT-GOD."
       },
       "midcode": {
         "guidance": "Uma chave de API lê saldo, estatísticas de uso, chaves e dados de convite, e pode criar chaves, reordenar seus grupos e excluí-las; permanece válida por longo prazo. A credencial de sessão do console do site é salva junto para leituras de conta vinculadas à sessão; ela expira com a sessão, então entre novamente e detecte de novo para renová-la enquanto a chave salva continua funcionando.",
@@ -484,7 +492,8 @@
     "openLdohSiteList": "Abrir lista de sites LDOH",
     "openrouterBootstrap": "Crie uma chave de gerenciamento OpenRouter",
     "openrouterBootstrapInfo": "Esta ação cria uma nova chave de gerenciamento no OpenRouter e a utiliza para detectar e preencher os detalhes da conta.",
-    "reDetectInfo": "Se as credenciais ou o protocolo do site mudarem, entre na mesma conta e selecione “Detectar novamente”. Outra conta não substituirá esta configuração."
+    "reDetectInfo": "Se as credenciais ou o protocolo do site mudarem, entre na mesma conta e selecione “{{action}}”. Outra conta não substituirá esta configuração.",
+    "refreshBrowserSession": "Entre no site em uma aba aberta. A conexão pode renovar a sessão do site uma vez."
   },
   "login": {
     "automaticRecovery": "Recuperar login automaticamente",
@@ -596,7 +605,8 @@
     "creatingOpenRouterManagementKey": "Criando chave de gerenciamento do OpenRouter...",
     "detecting": "Detectando...",
     "manualAdd": "Adição manual",
-    "reDetect": "Detectar novamente"
+    "reDetect": "Detectar novamente",
+    "refreshBrowserSession": "Renovar e conectar a sessão do navegador"
   },
   "nanoGptCredentials": {
     "eventHistoryUnsupported": "O NanoGPT fornece apenas uso agregado, não registros individuais do histórico de uso.",
@@ -662,8 +672,8 @@
       "description": "Ao aplicar esta configuração, esta conta mudará de {{fromType}} para {{targetType}}.",
       "title": "Revise a mudança de protocolo do site"
     },
-    "preHint": "A redetecção atualiza o rascunho com a sessão atual. Uma mudança de protocolo só será oferecida após confirmar a mesma conta.",
-    "preHintMissingSavedUserId": "Esta conta não tem um ID de usuário salvo. A redetecção manterá o tipo de site até você salvar um ID.",
+    "preHint": "“{{action}}” atualiza o rascunho com a sessão atual. Uma mudança de protocolo só será oferecida após confirmar a mesma conta.",
+    "preHintMissingSavedUserId": "Esta conta não tem um ID de usuário salvo. “{{action}}” manterá o tipo de site até você salvar um ID.",
     "preservedAssets": "O histórico de saldo, as etiquetas, as notas, a taxa de câmbio e as configurações de check-in automático serão mantidos.",
     "saveAndMigrate": "Salvar e migrar",
     "saved_identity_missing": {
@@ -708,6 +718,7 @@
     },
     "browserCookieSession": "Usa a sessão do navegador deste site. A importação de cookies é opcional. Se a sessão expirar ou outra conta for usada no navegador, entre novamente na conta salva e atualize.",
     "browserCookieSessionOnly": "Usa a sessão atual do site neste navegador. Entre no site com a conta salva e tente novamente. Cookies importados não são compatíveis.",
+    "browserSessionRequiresChromium": "Escolha a opção de adicionar a conta manualmente e insira o token de acesso do painel da Luna. Para usar sua sessão da Luna, abra esta extensão no Chrome ou Edge.",
     "cookieWarning": "Prefira tokens de acesso. A autenticação de cookie requer a importação de um cookie de sessão, e ele pode expirar/renovar e parar de funcionar, exigindo reimportação; para várias contas no mesmo site, importe um cookie de sessão por conta. Use somente quando necessário.",
     "currentLoginAlreadyAdded": "Login atual já adicionado",
     "editNow": "Editar agora",

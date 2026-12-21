@@ -284,6 +284,7 @@
         "desc": "重新整理帳號時只會查詢並顯示今日簽到狀態，不會執行簽到。",
         "disabled": "站點目前未啟用簽到功能，自動簽到已暫停。",
         "label": "暫無內建簽到方式",
+        "manualOnly": "請從帳號列表開啟網站任務頁，依提示手動簽到。",
         "pending": "存在候選簽到方式，請重新偵測以確認目前部署是否支援。",
         "unavailable": "暫時無法讀取今天的簽到狀態。已保留目前簽到方式和自動簽到設定；必要時請重試或重新登入。",
         "unknown": "暫時無法確認簽到方式。請重新偵測；若站點修改過簽到介面，也可在下方填寫「簽到介面路徑」。",
@@ -341,6 +342,13 @@
         "failed": "無法自動建立金鑰。請在 API Keys 頁面手動建立後貼到這裡。",
         "label": "幫我建立管理金鑰",
         "unconfirmed": "金鑰可能已建立，但未能讀回。請先到 API Keys 頁面確認，避免重複建立。"
+      },
+      "gptgod": {
+        "backupKeyHelp": "開啟金鑰的管理權限後貼到這裡。瀏覽器工作階段失效時，可以讀取餘額和邀請連結。清空此欄位即可解除綁定。",
+        "backupKeyInUse": "已透過備用金鑰更新餘額。請重新登入 GPT-GOD 以簽到或管理金鑰。",
+        "backupKeyInvalid": "無法驗證備用金鑰。請檢查金鑰並確認已開啟管理權限。",
+        "backupKeyLabel": "備用管理金鑰（選填）",
+        "backupKeyMismatch": "備用金鑰必須屬於目前的 GPT-GOD 帳號。"
       },
       "midcode": {
         "guidance": "API 金鑰可讀取餘額、呼叫統計、金鑰與邀請資訊，並可建立、調整分組順序和刪除金鑰，長期有效。站點主控台登入憑證會一併儲存，用於工作階段內的帳號讀取；過期後重新登入站點並再次辨識即可，已儲存的金鑰不受影響。",
@@ -484,7 +492,8 @@
     "openLdohSiteList": "開啟 LDOH 站點列表",
     "openrouterBootstrap": "建立 OpenRouter 管理金鑰",
     "openrouterBootstrapInfo": "此操作會在 OpenRouter 建立新的管理金鑰，然後使用該金鑰識別並補全帳號資訊。",
-    "reDetectInfo": "憑證或網站協定變更時，請先登入同一帳號，再選擇「重新識別」。其他帳號不會取代此設定。"
+    "reDetectInfo": "憑證或網站協定變更時，請先登入同一帳號，再選擇「{{action}}」。其他帳號不會取代此設定。",
+    "refreshBrowserSession": "請在已開啟的分頁登入該網站。連線時可能續期一次網站工作階段。"
   },
   "login": {
     "automaticRecovery": "自動恢復登入",
@@ -596,7 +605,8 @@
     "creatingOpenRouterManagementKey": "正在建立 OpenRouter 管理金鑰...",
     "detecting": "識別中...",
     "manualAdd": "手動新增",
-    "reDetect": "重新識別"
+    "reDetect": "重新識別",
+    "refreshBrowserSession": "重新整理並連線至瀏覽器工作階段"
   },
   "nanoGptCredentials": {
     "eventHistoryUnsupported": "NanoGPT 僅提供彙總用量，不提供逐筆用量歷史。",
@@ -662,8 +672,8 @@
       "description": "套用設定後，此帳號將由 {{fromType}} 切換為 {{targetType}}。",
       "title": "請確認網站協定變更"
     },
-    "preHint": "重新識別會根據目前登入狀態更新草稿。只有確認為同一帳號後，才會提供通訊協定遷移。",
-    "preHintMissingSavedUserId": "此帳號尚未記錄使用者 ID。儲存 ID 前，重新識別會保留目前站點類型。",
+    "preHint": "{{action}}會根據目前登入狀態更新草稿。只有確認為同一帳號後，才會提供通訊協定遷移。",
+    "preHintMissingSavedUserId": "此帳號尚未記錄使用者 ID。儲存 ID 前，{{action}}會保留目前站點類型。",
     "preservedAssets": "餘額歷史、標籤、備註、匯率及自動簽到設定都會保留。",
     "saveAndMigrate": "儲存並遷移",
     "saved_identity_missing": {
@@ -708,6 +718,7 @@
     },
     "browserCookieSession": "使用此網站的瀏覽器登入工作階段，匯入 Cookie 為選用操作。工作階段過期或瀏覽器切換到其他帳號後，請重新登入已儲存的帳號並重新整理。",
     "browserCookieSessionOnly": "使用此瀏覽器中網站的目前登入狀態。請在網站登入已儲存的帳號後重試。不支援匯入 Cookie。",
+    "browserSessionRequiresChromium": "選擇「手動新增」，輸入 Luna 控制台的存取權杖。如需使用已登入的 Luna 工作階段，請在 Chrome 或 Edge 中開啟此擴充功能。",
     "cookieWarning": "推薦優先使用訪問令牌。Cookie 認證需要匯入會話 Cookie，且可能因過期/續期導致失效，需要失效後重新匯入；同站點多帳號需為每個帳號分別匯入，非必要不建議使用。",
     "currentLoginAlreadyAdded": "當前登入帳號已新增",
     "editNow": "立即編輯",

@@ -17,6 +17,7 @@ import {
   accountBalanceScope,
   accountBalanceSnapshot,
 } from "~/services/accounts/balanceSnapshot"
+import { GPTGOD_CREDIT_ASSET } from "~/services/accountSiteDefinitions/identifiers"
 import {
   balancePosition,
   observeAmount,
@@ -57,6 +58,7 @@ import {
   newApiFinancialAmount,
   QULINK_POINTS_ASSET,
 } from "~/services/apiService/newApiFamily/quotaAsset"
+import { NOFXONE_POINTS_ASSET } from "~/services/apiService/nofxone/constants"
 
 const STANDARD_QUOTA_TYPES = new Set<AccountSiteType>([
   SITE_TYPES.ONE_API,
@@ -550,6 +552,13 @@ export function buildDevSiteFinancialScenarios(
             position("points", "12.34", { asset: QULINK_POINTS_ASSET }),
           ]
           break
+        case SITE_TYPES.GPTGOD:
+          positions = [
+            position("credits", "10000", {
+              asset: { kind: ASSET_KINDS.Quota, ...GPTGOD_CREDIT_ASSET },
+            }),
+          ]
+          break
         case SITE_TYPES.GRSAI:
           positions = [
             position("credits", "66600", {
@@ -557,6 +566,37 @@ export function buildDevSiteFinancialScenarios(
             }),
           ]
           break
+        case SITE_TYPES.WEIWAN: {
+          const storefront = {
+            collectionKey: "storefront",
+            asset: {
+              kind: ASSET_KINDS.Quota,
+              id: "weiwan:fixture:点",
+              label: "点",
+              displayLabel: "点",
+              displayScale: 1,
+            },
+            nature: BALANCE_NATURES.Mixed,
+          } as const
+          positions = [
+            position("available", "40", storefront),
+            position("paid", "10", {
+              ...storefront,
+              labelKey: BALANCE_LABEL_KEYS.Permanent,
+              nature: BALANCE_NATURES.Prepaid,
+              parentId: "available",
+              relation: BALANCE_RELATIONS.Component,
+            }),
+            position("gift", "30", {
+              ...storefront,
+              labelKey: BALANCE_LABEL_KEYS.Daily,
+              funding: BALANCE_FUNDING.Granted,
+              parentId: "available",
+              relation: BALANCE_RELATIONS.Component,
+            }),
+          ]
+          break
+        }
         case SITE_TYPES.XIAOEN: {
           const asset = {
             kind: ASSET_KINDS.Quota,
@@ -625,6 +665,11 @@ export function buildDevSiteFinancialScenarios(
             }),
           ]
           allowances = plans([BUDGET_PERIODS.FiveHours, BUDGET_PERIODS.Week])
+          break
+        case SITE_TYPES.NOFXONE:
+          positions = [
+            position("points", "12.34", { asset: NOFXONE_POINTS_ASSET }),
+          ]
           break
         case SITE_TYPES.PMPLAN:
           positions = []

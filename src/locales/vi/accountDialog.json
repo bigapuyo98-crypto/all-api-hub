@@ -284,6 +284,7 @@
         "desc": "Khi làm mới tài khoản, hệ thống chỉ kiểm tra và hiển thị trạng thái điểm danh hôm nay, không thực hiện điểm danh.",
         "disabled": "Trang web hiện chưa bật tính năng điểm danh nên tự động điểm danh đang tạm dừng.",
         "label": "Chưa xác nhận được phương thức điểm danh tích hợp",
+        "manualOnly": "Mở trang nhiệm vụ của trang web từ danh sách tài khoản để điểm danh thủ công.",
         "pending": "Có phương thức điểm danh tiềm năng. Hãy phát hiện lại để xác nhận bản triển khai này có hỗ trợ hay không.",
         "unavailable": "Tạm thời không thể đọc trạng thái điểm danh hôm nay. Phương thức đã chọn và cài đặt tự động vẫn được giữ; hãy thử lại hoặc đăng nhập lại nếu cần.",
         "unknown": "Chưa thể xác nhận phương thức điểm danh. Hãy phát hiện lại, hoặc nhập đường dẫn API điểm danh ở dưới nếu trang đã đổi endpoint đó.",
@@ -341,6 +342,13 @@
         "failed": "Không thể tự động tạo khóa. Hãy tạo trên trang API Keys rồi dán vào đây.",
         "label": "Tạo khóa quản lý giúp tôi",
         "unconfirmed": "Khóa có thể đã được tạo nhưng không đọc lại được. Hãy kiểm tra trang API Keys trước khi tạo thêm."
+      },
+      "gptgod": {
+        "backupKeyHelp": "Bật quyền quản lý cho khóa rồi dán vào đây. Khóa có thể đọc số dư và liên kết mời khi phiên trình duyệt hết hạn. Xóa nội dung trường để hủy liên kết.",
+        "backupKeyInUse": "Đã cập nhật số dư bằng khóa dự phòng. Đăng nhập GPT-GOD để điểm danh và quản lý khóa.",
+        "backupKeyInvalid": "Không xác minh được khóa dự phòng. Hãy kiểm tra khóa và bật quyền quản lý.",
+        "backupKeyLabel": "Khóa quản lý dự phòng (không bắt buộc)",
+        "backupKeyMismatch": "Khóa dự phòng phải thuộc tài khoản GPT-GOD này."
       },
       "midcode": {
         "guidance": "Khóa API đọc số dư, thống kê sử dụng, khóa và thông tin mời, đồng thời có thể tạo khóa, sắp xếp lại nhóm và xóa khóa; khóa có hiệu lực lâu dài. Thông tin đăng nhập bảng điều khiển của site cũng được lưu để đọc tài khoản trong phiên; thông tin này hết hạn khi phiên kết thúc, nên hãy đăng nhập lại và nhận diện lại để làm mới, còn khóa đã lưu vẫn hoạt động.",
@@ -484,7 +492,8 @@
     "openLdohSiteList": "Mở danh sách trang web LDOH",
     "openrouterBootstrap": "Tạo Management Key trên OpenRouter",
     "openrouterBootstrapInfo": "Thao tác này tạo một Management Key mới trên OpenRouter, sau đó dùng khóa đó để nhận dạng và điền thông tin tài khoản.",
-    "reDetectInfo": "Nếu thông tin đăng nhập hoặc giao thức trang web thay đổi, hãy đăng nhập cùng tài khoản rồi chọn “Nhận dạng lại”. Tài khoản khác sẽ không ghi đè cấu hình này."
+    "reDetectInfo": "Nếu thông tin đăng nhập hoặc giao thức trang web thay đổi, hãy đăng nhập cùng tài khoản rồi chọn “{{action}}”. Tài khoản khác sẽ không ghi đè cấu hình này.",
+    "refreshBrowserSession": "Hãy đăng nhập vào trang web trong một thẻ đang mở. Khi kết nối, phiên trang web có thể được gia hạn một lần."
   },
   "login": {
     "automaticRecovery": "Tự động khôi phục đăng nhập",
@@ -596,7 +605,8 @@
     "creatingOpenRouterManagementKey": "Đang tạo Management Key trên OpenRouter...",
     "detecting": "Đang nhận dạng...",
     "manualAdd": "Thêm thủ công",
-    "reDetect": "Nhận dạng lại"
+    "reDetect": "Nhận dạng lại",
+    "refreshBrowserSession": "Làm mới và kết nối phiên trình duyệt"
   },
   "nanoGptCredentials": {
     "eventHistoryUnsupported": "NanoGPT chỉ cung cấp số liệu sử dụng tổng hợp, không cung cấp từng bản ghi lịch sử sử dụng.",
@@ -662,8 +672,8 @@
       "description": "Sau khi áp dụng cấu hình này, tài khoản sẽ chuyển từ {{fromType}} sang {{targetType}}.",
       "title": "Xem lại thay đổi giao thức trang web"
     },
-    "preHint": "Nhận diện lại sẽ cập nhật bản nháp từ phiên đăng nhập hiện tại. Chỉ đề xuất đổi giao thức sau khi xác minh cùng tài khoản.",
-    "preHintMissingSavedUserId": "Tài khoản này chưa lưu ID người dùng. Nhận diện lại sẽ giữ nguyên loại trang cho đến khi bạn lưu ID.",
+    "preHint": "{{action}} sẽ cập nhật bản nháp từ phiên đăng nhập hiện tại. Chỉ đề xuất đổi giao thức sau khi xác minh cùng tài khoản.",
+    "preHintMissingSavedUserId": "Tài khoản này chưa lưu ID người dùng. {{action}} sẽ giữ nguyên loại trang cho đến khi bạn lưu ID.",
     "preservedAssets": "Lịch sử số dư, thẻ, ghi chú, tỷ giá và cài đặt tự động điểm danh sẽ được giữ nguyên.",
     "saveAndMigrate": "Lưu và di chuyển",
     "saved_identity_missing": {
@@ -708,6 +718,7 @@
     },
     "browserCookieSession": "Sử dụng phiên đăng nhập của trang web này trong trình duyệt. Việc nhập Cookie là tùy chọn. Nếu phiên hết hạn hoặc trình duyệt chuyển sang tài khoản khác, hãy đăng nhập lại tài khoản đã lưu rồi làm mới.",
     "browserCookieSessionOnly": "Sử dụng phiên đăng nhập hiện tại của trang web trong trình duyệt này. Đăng nhập vào trang web bằng tài khoản đã lưu rồi thử lại. Không hỗ trợ Cookie được nhập.",
+    "browserSessionRequiresChromium": "Chọn thêm tài khoản thủ công rồi nhập mã truy cập của bảng điều khiển Luna. Để dùng phiên Luna đã đăng nhập, hãy mở tiện ích này trong Chrome hoặc Edge.",
     "cookieWarning": "Khuyến nghị ưu tiên sử dụng Access Token. Xác thực Cookie yêu cầu nhập Session Cookie và có thể không hợp lệ do hết hạn/gia hạn, bạn cần nhập lại sau khi không hợp lệ; nhiều tài khoản trên cùng một trang web cần được nhập riêng cho mỗi tài khoản, không khuyến nghị sử dụng trừ khi cần thiết.",
     "currentLoginAlreadyAdded": "Tài khoản đăng nhập hiện tại đã được thêm",
     "editNow": "Chỉnh sửa ngay",

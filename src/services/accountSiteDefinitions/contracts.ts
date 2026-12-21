@@ -52,6 +52,7 @@ export const ACCOUNT_SITE_ADAPTER_FAMILIES = {
   Dahl: "dahl",
   FoxCode: "foxcode",
   Xiaoen: "xiaoen",
+  Weiwan: "weiwan",
   Pmplan: "pmplan",
   Emrank: "emrank",
   Krill: "krill",
@@ -69,9 +70,11 @@ export const ACCOUNT_SITE_ADAPTER_FAMILIES = {
   AiMlApi: "aimlapi",
   NanoGPT: "nanogpt",
   Bananarouter: "bananarouter",
+  GptGod: "gptgod",
   TeamRouter: "teamRouter",
   Refable: "refable",
   Midcode: "midcode",
+  Nofxone: "nofxone",
   RouterPark: "routerpark",
   Unsupported: "unsupported",
 } as const
@@ -216,6 +219,8 @@ export interface AccountSiteDefinitionOnboardingMetadata {
   }
   detection?: AccountSiteDetectionMetadata
   routes: AccountSiteRouteConfig
+  /** Offer the native task page even without an executable method. */
+  manualCheckInOnly?: boolean
   manualAddGuideAnchor?: AccountSiteManualAddGuideAnchor
   accessTokenVerificationGuide?: AccountSiteAccessTokenVerificationGuide
   /** Primary dashboard identity store; absent keeps the compatible `user` store. */

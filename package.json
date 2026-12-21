@@ -3,7 +3,7 @@
   "displayName": "All API Hub - 你的全能 AI 资产管家",
   "private": true,
   "type": "module",
-  "version": "4.14.0",
+  "version": "4.15.0",
   "packageManager": "pnpm@12.6.0",
   "description": "一站式聚合管理所有AI中转站账号的余额、模型和密钥，告别繁琐登录。",
   "engines": {
@@ -99,6 +99,7 @@
     "e2e:cdp:rix": "node scripts/test-rix-api-e2e-live.mjs",
     "e2e:cdp:omniroute": "node scripts/test-omniroute-e2e-live.mjs",
     "e2e:cdp:gpt-load": "node scripts/test-gpt-load-e2e-live.mjs",
+    "e2e:cdp:gptgod": "node scripts/test-gptgod-e2e-live.mjs",
     "e2e:cdp:magpie": "node scripts/test-magpie-e2e-live.mjs",
     "e2e:magpie:disposable": "node scripts/with-magpie-test-backend.mjs",
     "e2e:cdp:kimi": "node scripts/test-kimi-e2e-live.mjs",

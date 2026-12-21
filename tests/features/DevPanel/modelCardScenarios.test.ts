@@ -30,12 +30,12 @@ it("accounts for every registered site exactly once and identifies unsupported s
     routes.filter(
       (route) => route === MODEL_LIST_ACCOUNT_SOURCE_ROUTES.DirectPricing,
     ),
-  ).toHaveLength(39)
+  ).toHaveLength(40)
   expect(
     routes.filter(
       (route) => route === MODEL_LIST_ACCOUNT_SOURCE_ROUTES.ProviderCatalog,
     ),
-  ).toHaveLength(6)
+  ).toHaveLength(7)
   expect(
     routes.filter(
       (route) =>
@@ -48,7 +48,7 @@ it("accounts for every registered site exactly once and identifies unsupported s
         resolveModelListAccountSourceReadiness({ siteType }).route ===
         MODEL_LIST_ACCOUNT_SOURCE_ROUTES.Unsupported,
     ),
-  ).toEqual(["voapi-v2"])
+  ).toEqual(["voapi-v2", "nofxone"])
 })
 
 it("keeps all cross-cutting variants under their owning site without duplicating mixed packets", () => {

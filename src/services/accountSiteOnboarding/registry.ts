@@ -16,11 +16,13 @@ import { dayaBrowserIdentity } from "~/services/apiAdapters/daya/browserIdentity
 import { emRankBrowserIdentity } from "~/services/apiAdapters/emrank/browserIdentity"
 import { foxCodeBrowserIdentity } from "~/services/apiAdapters/foxcode/browserIdentity"
 import { freeModelBrowserIdentity } from "~/services/apiAdapters/freemodel/browserIdentity"
+import { gptGodBrowserIdentity } from "~/services/apiAdapters/gptgod/browserIdentity"
 import { kimiOpenPlatformBrowserIdentity } from "~/services/apiAdapters/kimiOpenPlatform/browserIdentity"
 import { krillBrowserIdentity } from "~/services/apiAdapters/krill/browserIdentity"
 import { midcodeBrowserIdentity } from "~/services/apiAdapters/midcode/browserIdentity"
 import { nanoGptBrowserIdentity } from "~/services/apiAdapters/nanogpt/browserIdentity"
 import { newApiBrowserIdentity } from "~/services/apiAdapters/newApi/account/browserIdentity"
+import { nofxoneBrowserIdentity } from "~/services/apiAdapters/nofxone/browserIdentity"
 import { novitaAccountDetectionPrivacy } from "~/services/apiAdapters/novita/accountDetection"
 import { openRouterAccountDetectionPrivacy } from "~/services/apiAdapters/openrouter/account/accountDetection"
 import { openRouterBrowserIdentity } from "~/services/apiAdapters/openrouter/account/browserIdentity"
@@ -38,6 +40,7 @@ import {
   vercelBrowserIdentity,
 } from "~/services/apiAdapters/vercelAiGateway/browserIdentity"
 import { voApiV2BrowserIdentity } from "~/services/apiAdapters/voapiV2/browserIdentity"
+import { weiwanBrowserIdentity } from "~/services/apiAdapters/weiwan/browserIdentity"
 import { xiaoenBrowserIdentity } from "~/services/apiAdapters/xiaoen/browserIdentity"
 
 import { aimlApiContentSessionExtractor } from "./contentSession/aimlapi"
@@ -50,6 +53,7 @@ import { dayaContentSessionExtractor } from "./contentSession/daya"
 import { emRankContentSessionExtractor } from "./contentSession/emrank"
 import { foxCodeContentSessionExtractor } from "./contentSession/foxcode"
 import { freeModelContentSessionExtractor } from "./contentSession/freemodel"
+import { gptGodContentSessionExtractor } from "./contentSession/gptgod"
 import { grsaiContentSessionExtractor } from "./contentSession/grsai"
 import { kimiOpenPlatformContentSessionExtractor } from "./contentSession/kimiOpenPlatform"
 import { krillContentSessionExtractor } from "./contentSession/krill"
@@ -69,6 +73,7 @@ import { teamRouterContentSessionExtractor } from "./contentSession/teamorouter"
 import { vApiContentSessionExtractor } from "./contentSession/vApi"
 import { vercelContentSessionExtractor } from "./contentSession/vercel"
 import { voApiV2ContentSessionExtractor } from "./contentSession/voapiV2"
+import { weiwanContentSessionExtractor } from "./contentSession/weiwan"
 import { xiaoenContentSessionExtractor } from "./contentSession/xiaoen"
 import type {
   AccountDetectionPrivacyPolicy,
@@ -109,6 +114,10 @@ const siteBrowserAdapters: readonly {
   {
     sessionExtractor: xiaoenContentSessionExtractor,
     identity: xiaoenBrowserIdentity,
+  },
+  {
+    sessionExtractor: weiwanContentSessionExtractor,
+    identity: weiwanBrowserIdentity,
   },
   {
     sessionExtractor: foxCodeContentSessionExtractor,
@@ -162,6 +171,10 @@ const siteBrowserAdapters: readonly {
     sessionExtractor: grsaiContentSessionExtractor,
   },
   {
+    sessionExtractor: gptGodContentSessionExtractor,
+    identity: gptGodBrowserIdentity,
+  },
+  {
     sessionExtractor: vercelContentSessionExtractor,
     identity: vercelBrowserIdentity,
     detectionPrivacy: vercelAccountDetectionPrivacy,
@@ -194,6 +207,7 @@ const siteBrowserAdapters: readonly {
     sessionExtractor: midcodeContentSessionExtractor,
     identity: midcodeBrowserIdentity,
   },
+  { identity: nofxoneBrowserIdentity },
   {
     sessionExtractor: compatibleUserContentSessionExtractor,
     identity: newApiBrowserIdentity,

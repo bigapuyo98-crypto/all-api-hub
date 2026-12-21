@@ -79,6 +79,15 @@ describe("native site balance examples", () => {
     )
   })
 
+  it("previews GPT-GOD credits as the native asset instead of dollars", () => {
+    expect(find(SITE_TYPES.GPTGOD).balance.positions).toMatchObject([
+      {
+        asset: { kind: "quota", id: "https://gptgod.online/credits" },
+        amount: { status: "known", value: "10000" },
+      },
+    ])
+  })
+
   it.each(["default", "zero", "missing", "stale", "requests"] as const)(
     "produces persistable %s native scenarios",
     (state) => {
@@ -171,6 +180,28 @@ describe("native site balance examples", () => {
       asset: { kind: "currency", code: "USD" },
       window: { kind: "periodic", period: "day" },
     })
+  })
+
+  it("keeps Weiwan paid and gifted points under one available balance", () => {
+    expect(find(SITE_TYPES.WEIWAN).balance.positions).toMatchObject([
+      {
+        id: "available",
+        asset: { kind: "quota", displayLabel: "点" },
+        amount: { value: "40" },
+      },
+      {
+        id: "paid",
+        parentId: "available",
+        relation: "component",
+        amount: { value: "10" },
+      },
+      {
+        id: "gift",
+        parentId: "available",
+        relation: "component",
+        amount: { value: "30" },
+      },
+    ])
   })
 
   it("previews Dahl's pool and key allocation under one total", () => {

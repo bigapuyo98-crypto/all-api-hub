@@ -21,11 +21,13 @@ import { freeApiProvider } from "./freeApi"
 import { freeggProvider } from "./freegg"
 import { geniusProgrammerProvider } from "./geniusProgrammer"
 import { gogogoProvider } from "./gogogo"
+import { gptGodProvider } from "./gptgod"
 import { hiyoProvider } from "./hiyo"
 import { hubwayProvider } from "./hubway"
 import { huihuiProvider } from "./huihui"
 import { linxiProvider } from "./linxiCheckIn"
 import { loxoProvider } from "./loxo"
+import { lunaAiProvider } from "./lunaAi"
 import { nexavlinksProvider } from "./nexavlinks"
 import { pmApiProvider } from "./pmapi"
 import { pmplanProvider } from "./pmplan"
@@ -41,6 +43,7 @@ import { tokenFutureProvider } from "./tokenFuture"
 import { toolcodeProvider } from "./toolcode"
 import { vcProvider } from "./vc"
 import { veloeraProvider } from "./veloera"
+import { weiwanProvider } from "./weiwan"
 import { wongGongyiProvider } from "./wong"
 import { xiaobaiCodeProvider } from "./xiaobaiCode"
 import { xiaoenProvider } from "./xiaoen"
@@ -52,6 +55,7 @@ const PROVIDER_BY_METHOD_ID = {
   [AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn]: loxoProvider,
   [AUTO_CHECKIN_METHOD_IDS.SidruneDailyCheckIn]: sidruneProvider,
   [AUTO_CHECKIN_METHOD_IDS.XiaoenDailyCheckIn]: xiaoenProvider,
+  [AUTO_CHECKIN_METHOD_IDS.WeiwanDailyCheckIn]: weiwanProvider,
   [AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn]: agentRouterProvider,
   [AUTO_CHECKIN_METHOD_IDS.FreeGgDailyAllowance]: freeggProvider,
   [AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn]: anyrouterProvider,
@@ -87,7 +91,9 @@ const PROVIDER_BY_METHOD_ID = {
   [AUTO_CHECKIN_METHOD_IDS.ApiKeyCasaDailyCheckIn]: apiKeyCasaProvider,
   [AUTO_CHECKIN_METHOD_IDS.HubwayDailyCheckIn]: hubwayProvider,
   [AUTO_CHECKIN_METHOD_IDS.XingyaDailyCheckIn]: xingyaProvider,
+  [AUTO_CHECKIN_METHOD_IDS.GptGodDailyCheckIn]: gptGodProvider,
   [AUTO_CHECKIN_METHOD_IDS.RouterParkDailyCheckIn]: routerParkProvider,
+  [AUTO_CHECKIN_METHOD_IDS.LunaAiDailyCheckIn]: lunaAiProvider,
 } as const satisfies Record<CheckInMethodId, AutoCheckinProvider>
 
 export const autoCheckinMethodRegistry = createAutoCheckinMethodRegistry(

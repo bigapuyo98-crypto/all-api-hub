@@ -161,6 +161,15 @@ const native: Partial<Record<SiteType, Record<string, Fields>>> = {
     "public-fallback": router,
   },
   [S.MIDCODE]: { public: midcode, personalized: midcode },
+  [S.GPTGOD]: {
+    public: {
+      "": "multiplier",
+      "pricing[]":
+        "multiplier billing_type input_price price_unit input_credits output_credits cached_credits",
+      "pricing[].tiers[]":
+        "min max input_credits output_credits cached_credits",
+    },
+  },
   [S.NANOGPT]: {
     public: {
       "data[].pricing":
@@ -225,6 +234,12 @@ const native: Partial<Record<SiteType, Record<string, Fields>>> = {
       "models[].per_call_tiers[]": "cost list_cost",
     },
   },
+  [S.WEIWAN]: {
+    pricing: {
+      "service.model_pricing[]": "price_milli_cny price_per_call tier",
+      service: "unit price_per_call",
+    },
+  },
   [S.DAHL]: { catalog: {} },
   [S.EMRANK]: { catalog: { "data[]": "modelratio" } },
   [S.XIAOEN]: { pricing: { "data.models[]": "priceLabel priceType" } },
@@ -271,6 +286,12 @@ export function expectsNumericRate(
   path: string,
 ) {
   if (source !== AUDIT_SOURCES.Pricing) return false
+  if (site === S.WEIWAN)
+    return [
+      "service.price_per_call",
+      "service.model_pricing[].price_milli_cny",
+      "service.model_pricing[].price_per_call",
+    ].includes(path)
   if (site === S.QULINK)
     return [
       "[].points_input_price",

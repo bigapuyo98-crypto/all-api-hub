@@ -70,6 +70,7 @@ import {
   ACCOUNT_TODAY_METRIC_STATUSES,
 } from "~/types/accountTodayStats"
 import { CHECKIN_RESULT_STATUS } from "~/types/autoCheckin"
+import { formatLocalDayKey } from "~/utils/core/dayKey"
 import { toggleDevUnlocked } from "~/utils/core/devMode"
 import * as sitePages from "~/utils/navigation/sitePages"
 import { server } from "~~/tests/msw/server"
@@ -2162,6 +2163,29 @@ describe("BalanceDisplay", () => {
     expect(list.getByText("+$0.00")).toBeVisible()
     expect(list.getByText(/amountUnknown/)).toBeVisible()
     expect(list.queryByText(/technicalDetails/)).toBeNull()
+  })
+
+  it("Luna 切换到 Cookie 时撤下旧方法的摘要和已展开的奖励账本", () => {
+    const site = buildDisplaySiteData({
+      siteType: SITE_TYPES.SUB2API,
+      baseUrl: "https://luna-ai.shop",
+      authType: AuthTypeEnum.AccessToken,
+      checkIn: buildCheckInConfig(),
+      latestCheckInAwardResult: {
+        ...checkinReceipt(),
+        methodId: AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn,
+        siteDay: formatLocalDayKey(new Date()),
+      },
+    })
+    const { rerender } = render(<BalanceDisplay site={site} />)
+    const summary = { name: /todayCheckInAward/ }
+    const ledger = { name: /execution.awards.title/ }
+    fireEvent.click(screen.getByRole("button", summary))
+    expect(screen.getByRole("list", ledger)).toBeVisible()
+    const browser = { ...site, authType: AuthTypeEnum.Cookie }
+    rerender(<BalanceDisplay site={browser} />)
+    expect(screen.queryByRole("button", summary)).toBeNull()
+    expect(screen.queryByRole("list", ledger)).toBeNull()
   })
 
   it("页面保持打开时在 Chatflows 重置瞬间移除摘要和已展开的奖励", () => {

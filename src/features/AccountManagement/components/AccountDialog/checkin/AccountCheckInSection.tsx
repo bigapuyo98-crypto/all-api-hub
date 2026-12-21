@@ -58,6 +58,7 @@ import {
   useCheckInFeedback,
   type CheckInFeedbackSource,
 } from "~/features/CheckInFeedback/useCheckInFeedback"
+import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions"
 import { setCheckInSelection } from "~/services/checkin/autoCheckin/discovery/discovery"
 import { inspectAccountCheckIn } from "~/services/checkin/autoCheckin/discovery/inspection"
 import {
@@ -126,11 +127,13 @@ export function AccountCheckInSection({
 }: AccountCheckInSectionProps) {
   const { t } = useTranslation(["accountDialog", "messages", "autoCheckin"])
   const { openFeedback, feedbackDialog } = useCheckInFeedback()
-  const inspection = inspectAccountCheckIn({
+  const selectionInput = {
     config: checkIn,
     siteType,
     siteUrl,
-  })
+    authType: nativePageDiscoveryIdentity?.authType,
+  }
+  const inspection = inspectAccountCheckIn(selectionInput)
   const candidateMethodIds = inspection.choices.map((choice) => choice.methodId)
   const loginMode = getCheckInAccountLoginMode(
     inspection.selectionState.status === CHECK_IN_SELECTION_STATUSES.Selected
@@ -182,9 +185,13 @@ export function AccountCheckInSection({
     )
   const isSelectedStatusUnavailable =
     selectedStatus?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown
+  const manualOnly =
+    !hasCandidates &&
+    getAccountSiteDefinition(siteType)?.onboarding?.manualCheckInOnly
   const requestSupport =
+    !manualOnly &&
     inspection.decision.outcome ===
-    CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Unsupported
+      CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Unsupported
   const methodStatusMessage = isSelectedMethodDisabled
     ? (selectedStatus.availabilityMessage ??
       t("accountDialog:form.checkIn.status.disabled"))
@@ -238,9 +245,7 @@ export function AccountCheckInSection({
   ) =>
     onCheckInSelectionChange(
       setCheckInSelection({
-        config: checkIn,
-        siteType,
-        siteUrl,
+        ...selectionInput,
         mode: CHECK_IN_SELECTION_MODES.Manual,
         methodId,
       }),
@@ -248,9 +253,7 @@ export function AccountCheckInSection({
   const setAutomaticSelection = () => {
     onCheckInSelectionChange(
       setCheckInSelection({
-        config: checkIn,
-        siteType,
-        siteUrl,
+        ...selectionInput,
         mode: CHECK_IN_SELECTION_MODES.Automatic,
       }),
     )
@@ -306,20 +309,26 @@ export function AccountCheckInSection({
       testId={ACCOUNT_MANAGEMENT_TEST_IDS.accountFormSectionCheckIn}
       id={ACCOUNT_CHECK_IN_TARGET_IDS.section}
     >
-      {(requestSupport || !hasCandidates) && (
-        <div className="grid items-center gap-x-density-3 gap-y-density-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="space-y-density-1">
-            <p className="text-sm font-medium text-secondary-foreground">
-              {t("accountDialog:form.checkIn.status.label")}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {t("accountDialog:form.checkIn.status.unsupported")}
-            </p>
+      {manualOnly ? (
+        <InlineMessage role="note" size="sm">
+          {t("accountDialog:form.checkIn.status.manualOnly")}
+        </InlineMessage>
+      ) : (
+        (requestSupport || !hasCandidates) && (
+          <div className="grid items-center gap-x-density-3 gap-y-density-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="space-y-density-1">
+              <p className="text-sm font-medium text-secondary-foreground">
+                {t("accountDialog:form.checkIn.status.label")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t("accountDialog:form.checkIn.status.unsupported")}
+              </p>
+            </div>
+            {requestSupport && (
+              <div className="justify-self-start">{feedbackButton}</div>
+            )}
           </div>
-          {requestSupport && (
-            <div className="justify-self-start">{feedbackButton}</div>
-          )}
-        </div>
+        )
       )}
       {showRefreshHint && !requestSupport && (
         <InlineMessage role="note" size="sm">
@@ -377,16 +386,8 @@ export function AccountCheckInSection({
                   const candidateMethodId = candidateMethodIds.find(
                     (candidate) => candidate === methodId,
                   )
-                  if (!candidateMethodId) return
-                  onCheckInSelectionChange(
-                    setCheckInSelection({
-                      config: checkIn,
-                      siteType,
-                      siteUrl,
-                      mode: CHECK_IN_SELECTION_MODES.Manual,
-                      methodId: candidateMethodId,
-                    }),
-                  )
+                  if (candidateMethodId)
+                    switchToDetectedMethod(candidateMethodId)
                 }}
               >
                 <SelectTrigger

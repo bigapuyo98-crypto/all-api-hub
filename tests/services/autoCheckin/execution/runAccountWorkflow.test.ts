@@ -29,6 +29,7 @@ import { accountCheckinRunWorkflow } from "~/services/checkin/autoCheckin/execut
 import { selectCurrentRunResults } from "~/services/checkin/autoCheckin/execution/runResults"
 import { autoCheckinAlarmSchedule } from "~/services/checkin/autoCheckin/scheduling/alarmSchedule"
 import { mergeRetryRunOutcomes } from "~/services/checkin/autoCheckin/scheduling/retryQueue"
+import { AuthTypeEnum } from "~/types/auth"
 import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RECONCILIATION_OUTCOME,
@@ -881,6 +882,48 @@ describe("execution/runAccountWorkflow", () => {
         tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Popup,
         protectionBypassExecution: SCHEDULED_EXECUTION,
       })
+    }
+  })
+
+  it("Luna Cookie 批次异常不沿用不再适用的手选方法", async () => {
+    const methodId = AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn
+    const account = buildSiteAccount({
+      site_type: SITE_TYPES.SUB2API,
+      site_url: "https://luna-ai.shop",
+      authType: AuthTypeEnum.Cookie,
+      checkIn: buildCheckInConfig({
+        selection: { mode: "manual", methodId },
+        methodKnowledge: {
+          methods: {
+            [methodId]: {
+              detection: {
+                outcome: "matched",
+                evidence: { source: "probe", observedAt: Date.now() },
+              },
+            },
+          },
+        },
+      }),
+    })
+    const dispatch = vi
+      .spyOn(accountCheckinRunWorkflow, "runAccountCheckin")
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    try {
+      const [outcome] = await accountCheckinRunWorkflow.runAccountCheckins({
+        accounts: [account],
+        accountDisplayNameById: new Map(),
+        tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Background,
+        protectionBypassExecution: SCHEDULED_EXECUTION,
+        loginProviderOwners: new Map(),
+      })
+      expect(outcome!.result).toMatchObject({
+        status: CHECKIN_RESULT_STATUS.FAILED,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR,
+      })
+      expect(outcome!.result.methodId).toBeUndefined()
+      expectRecordedRetryDecision(outcome!.result)
+    } finally {
+      dispatch.mockRestore()
     }
   })
 

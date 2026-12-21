@@ -585,6 +585,7 @@ class AccountMutations {
                 candidateMethodIds: getAutoCheckinCandidateMethodIds(
                   effectiveSiteType,
                   updates.site_url ?? account.site_url,
+                  updates.authType ?? account.authType,
                 ),
                 discoveryBaseSelection: mutationOptions.discoveryBaseSelection,
                 selectionChanged: mutationOptions.selectionChanged,

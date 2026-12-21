@@ -31,6 +31,7 @@ export const AUTO_CHECKIN_METHOD_IDS = {
   HuihuiDailyCheckIn: "huihui:daily-checkin",
   DaiguaDailyCheckIn: "daigua:daily-checkin",
   XiaoenDailyCheckIn: "xiaoen:daily-checkin",
+  WeiwanDailyCheckIn: "weiwan:daily-checkin",
   LoxoDailyCheckIn: "loxo:daily-checkin",
   SidruneDailyCheckIn: "sidrune:daily-checkin",
   FreeApiDailyCheckIn: "freeapi:daily-checkin",
@@ -48,7 +49,9 @@ export const AUTO_CHECKIN_METHOD_IDS = {
   HubwayDailyCheckIn: "hubway:daily-checkin",
   XingyaDailyCheckIn: "xingya:daily-checkin",
   PmplanDailyCheckIn: "pmplan:daily-checkin",
+  GptGodDailyCheckIn: "gptgod:daily-checkin",
   RouterParkDailyCheckIn: "routerpark:daily-checkin",
+  LunaAiDailyCheckIn: "luna-ai:daily-checkin",
 } as const
 
 export const CHECK_IN_METHOD_UNKNOWN_REASON_CODES = {

@@ -37,6 +37,7 @@ export const SITE_TYPES = {
   DAHL: "dahl",
   FOXCODE: "foxcode",
   XIAOEN: "xiaoen",
+  WEIWAN: "weiwan",
   EMRANK: "emrank",
   KRILL: "krill",
   CUBENCE: "cubence",
@@ -58,9 +59,11 @@ export const SITE_TYPES = {
   NOVITA: "novita",
   NANOGPT: "nanogpt",
   BANANAROUTER: "bananarouter",
+  GPTGOD: "gptgod",
   TEAMO_ROUTER: "teamorouter",
   REFABLE: "refable",
   MIDCODE: "midcode",
+  NOFXONE: "nofxone",
   ROUTERPARK: "routerpark",
   UNKNOWN: "unknown",
 } as const
@@ -86,6 +89,10 @@ export const VC_ORIGIN = "https://sub.vcnovb.cn"
 export const VC_CHECK_IN_PAGE_PATH = "/dashboard"
 
 export const MODELFLARE_HOSTNAME = "modelflare.dev"
+
+/** Luna's Sub2API-derived console and same-origin account API. */
+export const LUNA_AI_HOSTNAMES = ["luna-ai.shop"] as const
+export const LUNA_AI_WEB_ORIGIN = "https://luna-ai.shop"
 
 /**
  * ModelFlare's New API-derived account endpoints expect the user id in this
@@ -121,6 +128,18 @@ export const FOXCODE_WEB_ORIGIN = "https://foxcode.rjj.cc"
 /** Cookie sessions remain bound to the requested console, not the public migration domain. */
 export const XIAOEN_HOSTNAMES = ["free.supxh.xin"] as const
 export const XIAOEN_WEB_ORIGIN = "https://free.supxh.xin"
+/** Weiwan's storefront deployments share one account contract and cookie scope per origin. */
+export const WEIWAN_HOSTNAMES = [
+  "weiwan.me",
+  "mujian.online",
+  "manliao.cyou",
+] as const
+export const WEIWAN_ORIGINS = [
+  "https://weiwan.me",
+  "https://mujian.online",
+  "https://manliao.cyou",
+] as const
+export const WEIWAN_DISPLAY_NAME = "Weiwan storefront"
 /**
  * EMRank serves the console, its `/api/*` account routes and the `/v1`
  * inference gateway from one origin; `docs.emrank.tech` and
@@ -213,6 +232,31 @@ export function isCanonicalNovitaUrl(value: string): boolean {
     return false
   }
 }
+
+/**
+ * GPT-GOD serves the UmiJS console and its `/api/*` account routes from
+ * `gptgod.online`. `api.gptgod.online` is the OpenAI/Anthropic-compatible
+ * inference gateway documented on the console's Coding Tools tab, and it never
+ * accepts the console session. Verified 2026-10-28 on https://gptgod.online.
+ */
+export const GPTGOD_HOSTNAMES = ["gptgod.online"] as const
+export const GPTGOD_DISPLAY_NAME = "GPT-GOD"
+export const GPTGOD_WEB_ORIGIN = "https://gptgod.online"
+export const GPTGOD_INFERENCE_ORIGIN = "https://api.gptgod.online"
+export const GPTGOD_API_BASE_URL = `${GPTGOD_INFERENCE_ORIGIN}/v1`
+
+/**
+ * GPT-GOD prices every model in its own credits; the recharge ladder has
+ * bonus tiers (10 CNY buys between 100,000 and 200,000 credits), so no fixed
+ * cash rate exists. Credits stay a provider-scoped native asset.
+ */
+export const GPTGOD_CREDIT_ASSET = {
+  // Stable asset identity, independent of a request URL or a display label.
+  id: "https://gptgod.online/credits",
+  label: "Credit",
+  displayScale: 1,
+  displayLabel: "credits",
+} as const
 
 export const KIMI_HOSTNAMES = ["platform.kimi.com"] as const
 export const KIMI_GLOBAL_HOSTNAMES = ["platform.kimi.ai"] as const
@@ -508,6 +552,12 @@ export const MIDCODE_HOSTNAMES = [
 export const MIDCODE_DISPLAY_NAME = "MidCode"
 /** Saved console origin used by account requests and the invite link. */
 export const MIDCODE_WEB_ORIGIN = `https://${MIDCODE_HOSTNAMES[0]}`
+
+/** NofxOne account reads use its standalone Better Auth console session. */
+export const NOFXONE_HOSTNAMES = ["nofxone.com"] as const
+export const NOFXONE_DISPLAY_NAME = "NofxOne"
+export const NOFXONE_INFERENCE_ORIGIN = "https://global.nofx.one"
+export const NOFXONE_WEB_ORIGIN = `https://${NOFXONE_HOSTNAMES[0]}`
 
 /** Returns whether the supplied URL belongs to a verified MidCode console host. */
 export function isCanonicalMidcodeUrl(value: string): boolean {

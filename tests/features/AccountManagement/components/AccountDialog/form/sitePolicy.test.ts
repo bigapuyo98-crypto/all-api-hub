@@ -48,6 +48,25 @@ describe("Sub2API session eligibility", () => {
     methodId: "password",
     credentials: { username: "alice@example.com", password: "example" },
   }
+  it.each(["add", "edit"] as const)(
+    "Luna %s 切换到 Cookie 后关闭独立登录和恢复入口",
+    (mode) => {
+      const draft = createDraft({
+        siteType: SITE_TYPES.SUB2API,
+        authType: AuthTypeEnum.AccessToken,
+        userId: mode === "add" ? "" : "17",
+        login,
+      })
+      const params = { mode, url: "https://luna-ai.shop", draft }
+      expect(shouldOfferSub2ApiLoginSession(params)).toBe(true)
+      const browser = {
+        ...params,
+        draft: { ...draft, authType: AuthTypeEnum.Cookie },
+      }
+      expect(canAcquireSub2ApiSessionDraft(browser)).toBe(false)
+      expect(shouldOfferSub2ApiLoginSession(browser)).toBe(false)
+    },
+  )
   it.each([
     ["add", "  ", login, true, true],
     ["add", "", undefined, false, false],
@@ -120,6 +139,59 @@ describe("Sub2API session eligibility", () => {
 })
 
 describe("Account Dialog site policy", () => {
+  it.each([SITE_TYPES.UNKNOWN, SITE_TYPES.SUB2API])(
+    "keeps Luna Cookie sessions browser-owned for %s",
+    (siteType) => {
+      const url = "https://luna-ai.shop/points"
+      const policy = getAccountDialogSitePolicy(
+        siteType,
+        url,
+        undefined,
+        AuthTypeEnum.Cookie,
+      )
+      expect(policy).toMatchObject({
+        usesBrowserCookieSession: true,
+        allowCookieAuthSession: true,
+        allowCookieAutoImport: false,
+        allowSub2ApiRefreshTokenState: false,
+      })
+      const draft = createDraft({ siteType })
+      expect(
+        buildSub2ApiAuthFromAccountDialogDraft({ policy, draft }),
+      ).toBeUndefined()
+      expect(
+        normalizeAccountDialogDraftForSitePolicy({ policy, draft }),
+      ).toMatchObject({
+        authType: AuthTypeEnum.Cookie,
+        cookieAuthSessionCookie: "",
+        sub2apiUseRefreshToken: false,
+        sub2apiRefreshToken: "",
+        sub2apiTokenExpiresAt: null,
+      })
+    },
+  )
+
+  it("keeps independent sessions for Luna Access Token and ordinary Cookie import for lookalikes", () => {
+    expect(
+      getAccountDialogSitePolicy(
+        SITE_TYPES.SUB2API,
+        "https://luna-ai.shop",
+        undefined,
+        AuthTypeEnum.AccessToken,
+      ),
+    ).toMatchObject({
+      allowCookieAutoImport: false,
+      allowSub2ApiRefreshTokenState: true,
+      openSub2ApiTokenDialogPostSave: true,
+    })
+    expect(
+      getAccountDialogSitePolicy(
+        SITE_TYPES.UNKNOWN,
+        "https://luna-ai.shop.example.invalid",
+      ).allowCookieAutoImport,
+    ).toBe(true)
+  })
+
   it("keeps Refable on the ambient session without importing a rotating Cookie", () => {
     const policy = getAccountDialogSitePolicy(SITE_TYPES.REFABLE)
     expect(policy).toMatchObject({

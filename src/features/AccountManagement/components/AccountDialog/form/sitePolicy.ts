@@ -12,6 +12,7 @@ import {
 import { supportsAccountCookieValidation } from "~/services/accounts/cookieValidation"
 import type { AccountSiteDefinitionOnboardingMetadata } from "~/services/accountSiteDefinitions/contracts"
 import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions/registry"
+import { getSub2ApiBrowserSessionPolicy } from "~/services/accountSiteDefinitions/sub2apiBrowserSessions"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import { AuthTypeEnum, type Sub2ApiAuthConfig } from "~/types"
 import { type AccountKeyAutoProvisionMode } from "~/types/accountKeyAutoProvisioning"
@@ -36,6 +37,8 @@ export interface AccountDialogSitePolicy {
   clearAccessTokenOnSiteChange: boolean
   lockSiteUrl: boolean
   forceAccessTokenAuth: boolean
+  requiresChromiumForCookie: boolean
+  connectBrowserSession: boolean
   allowCookieAuthSession: boolean
   usesBrowserCookieSession?: boolean
   supportsCookieValidation: boolean
@@ -44,6 +47,7 @@ export interface AccountDialogSitePolicy {
   allowSub2ApiRefreshTokenState: boolean
   /** The site stores a second static API key beside its primary credential. */
   allowAimlApiKey: boolean
+  allowBackupManagementKey: boolean
   openSub2ApiTokenDialogPostSave: boolean
   deferSuccessForOneTimeKeyPostSaveFlow: boolean
   supportsKeyProvisioning: boolean
@@ -56,8 +60,12 @@ export interface AccountDialogSitePolicy {
  */
 export function getAccountDialogSitePolicy(
   siteType: AccountSiteType,
+  url?: string,
+  mode?: DialogMode,
+  authType?: AuthTypeEnum,
 ): AccountDialogSitePolicy {
-  const productProfile = getAccountSiteProductProfile(siteType)
+  const productProfile = getAccountSiteProductProfile(siteType, url)
+  const accountCapabilities = getSiteTypeCapabilities(siteType).account
   const onboarding = getAccountSiteDefinition(siteType)?.onboarding
   const allowsCookieAuth =
     productProfile.auth.allowedAuthTypes.includes(AuthTypeEnum.Cookie) &&
@@ -65,6 +73,17 @@ export function getAccountDialogSitePolicy(
   const usesSub2ApiRefreshSession =
     productProfile.authSession.kind ===
     ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.Sub2ApiRefreshToken
+  const session = getSub2ApiBrowserSessionPolicy({
+    siteType,
+    url,
+    authType: authType ?? productProfile.auth.defaultAuthType,
+  })
+  const requiresChromiumForCookie = Boolean(
+    mode === DIALOG_MODES.ADD && session && !session.supported,
+  )
+
+  const connectBrowserSession =
+    !requiresChromiumForCookie && session?.browserOwnedCookieSession === true
 
   return {
     siteTypeLabel: onboarding?.displayName ?? siteType,
@@ -87,26 +106,34 @@ export function getAccountDialogSitePolicy(
     lockSiteUrl: Boolean(onboarding?.accountForm?.fixedSiteUrl),
     requireUserId: productProfile.identity.userIdRequired,
     forceAccessTokenAuth:
-      productProfile.auth.allowedAuthTypes.length === 1 &&
-      productProfile.auth.allowedAuthTypes[0] === AuthTypeEnum.AccessToken,
+      requiresChromiumForCookie ||
+      (productProfile.auth.allowedAuthTypes.length === 1 &&
+        productProfile.auth.allowedAuthTypes[0] === AuthTypeEnum.AccessToken),
+    requiresChromiumForCookie,
+    connectBrowserSession,
     requireUsername: productProfile.identity.usernameRequired,
-    allowCookieAuthSession: allowsCookieAuth,
+    allowCookieAuthSession:
+      !requiresChromiumForCookie && (allowsCookieAuth || Boolean(session)),
     usesBrowserCookieSession: productProfile.auth.usesBrowserCookieSession,
     supportsCookieValidation: supportsAccountCookieValidation(siteType),
     allowCookieAutoImport: allowsCookieAuth,
     allowKimiOpenPlatformAuthState:
       productProfile.authSession.kind ===
       ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.KimiRefreshToken,
-    allowSub2ApiRefreshTokenState: usesSub2ApiRefreshSession,
+    allowSub2ApiRefreshTokenState:
+      usesSub2ApiRefreshSession && !connectBrowserSession,
     allowAimlApiKey:
       productProfile.authSession.kind ===
       ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.SecondaryApiKey,
+    allowBackupManagementKey: Boolean(
+      accountCapabilities?.persistence?.validateBackupManagementKey,
+    ),
     openSub2ApiTokenDialogPostSave: usesSub2ApiRefreshSession,
     deferSuccessForOneTimeKeyPostSaveFlow:
       productProfile.createdToken.secretHandling ===
       ACCOUNT_SITE_CREATED_TOKEN_SECRET_HANDLING.OneTimeSecretDialog,
     supportsKeyProvisioning: Boolean(
-      getSiteTypeCapabilities(siteType).account?.keyResourceManagement,
+      accountCapabilities?.keyResourceManagement,
     ),
   }
 }
@@ -124,7 +151,7 @@ export function normalizeAccountDialogDraftForSitePolicy(params: {
     authType: policy.forceAccessTokenAuth
       ? AuthTypeEnum.AccessToken
       : draft.authType,
-    cookieAuthSessionCookie: policy.allowCookieAuthSession
+    cookieAuthSessionCookie: policy.allowCookieAutoImport
       ? draft.cookieAuthSessionCookie
       : "",
     sub2apiUseRefreshToken: policy.allowSub2ApiRefreshTokenState
@@ -186,7 +213,8 @@ export function canAcquireSub2ApiSessionDraft({
 }: SessionDraft & { url: string }) {
   return (
     isHttpUrl(url) &&
-    getAccountDialogSitePolicy(draft.siteType).allowSub2ApiRefreshTokenState &&
+    getAccountDialogSitePolicy(draft.siteType, url, mode, draft.authType)
+      .allowSub2ApiRefreshTokenState &&
     isAccountLoginConfigured(
       draft.login,
       getAccountLoginMethods({

@@ -480,6 +480,8 @@
       "actions": {
         "save": "Schlüssel speichern"
       },
+      "adminPermission": "Admin-Berechtigung",
+      "adminPermissionHelp": "Erlaubt diesem Schlüssel Verwaltungsaufrufe, wie im Konsolen-Formular „Admin Permission“. Standardmäßig aus; erteile es nur, wenn du die Verwaltungsfunktionen dieses Schlüssels brauchst.",
       "aimlapi": {
         "allowedModels": "Erlaubte Modelle",
         "allowedModelsHelp": "Modelle nach Name oder ID suchen. Leer lassen, um alle zu erlauben.",
@@ -692,6 +694,10 @@
         "weeklyTokens": "Wöchentliches Eingabetokenlimit",
         "zdr": "Keine Datenspeicherung",
         "zdrPolicy": "Datenschutz-Routing"
+      },
+      "nofxone": {
+        "createUnavailable": "All API Hub kann NofxOne-Schlüssel lesen, aber hier keine erstellen. Verwalte Schlüssel in der NofxOne-Konsole.",
+        "pointsQuota": "Punktelimit"
       },
       "novita": {
         "allEnabled": "Alle aktivierten Modelle",

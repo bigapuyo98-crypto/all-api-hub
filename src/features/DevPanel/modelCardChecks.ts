@@ -254,6 +254,11 @@ export const modelCardChecks = {
     "Official prices stay separate.",
     "Billing the reference amount.",
   ),
+  weiwan: check(
+    "Compare the native charge with the published CNY price.",
+    "One ticket per call costs ¥0.015 on the standard tier.",
+    "Labelling the published CNY rate as converted.",
+  ),
   dahl: check(
     "Read the native unit.",
     "One-to-one token usage.",
@@ -288,6 +293,11 @@ export const modelCardChecks = {
     "Read the fallback reason.",
     "Public pricing follows a failed personal lookup.",
     "Claiming private availability.",
+  ),
+  gptgod: check(
+    "Open published group rates.",
+    "Group and model multipliers apply once to native credits.",
+    "Treating public group membership as account access.",
   ),
   nano: check(
     "Inspect multimodal conditions.",

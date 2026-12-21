@@ -17,6 +17,10 @@ import { REQUEST_CONFIG } from "~/services/apiTransport/constant"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
 import * as transport from "~/services/apiTransport/request"
 import { USAGE_HISTORY_LIMITS } from "~/services/history/usageHistory/constants"
+import {
+  resolveUsageHistorySyncNowMessage,
+  usageHistoryScheduler,
+} from "~/services/history/usageHistory/scheduler"
 import { usageHistoryStorage } from "~/services/history/usageHistory/storage"
 import {
   syncUsageHistoryForAccount,
@@ -33,6 +37,7 @@ import {
 import { getDayKeyFromUnixSeconds } from "~/utils/core/dayKey"
 import { server } from "~~/tests/msw/server"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
+import { createDeferred } from "~~/tests/test-utils/deferred"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
 /**
@@ -152,6 +157,23 @@ function mockCookieHistory(
 }
 
 describe("usageHistory sync (MSW)", () => {
+  it("marks GPT-GOD history unsupported without dispatching New API log requests", async () => {
+    const accountId = await createTestAccount(
+      "https://gptgod.online",
+      SITE_TYPES.GPTGOD,
+    )
+    const fetch = vi
+      .spyOn(newApiFamilyRequests, "data")
+      .mockResolvedValue({ items: [], total: 0 })
+    expect(
+      await syncUsageHistoryForAccount({
+        accountId,
+        trigger: USAGE_HISTORY_SYNC_TRIGGERS.Manual,
+        force: true,
+      }),
+    ).toMatchObject({ status: "unsupported", ingestedCount: 0 })
+    expect(fetch).not.toHaveBeenCalled()
+  })
   it.each([
     USAGE_HISTORY_SYNC_TRIGGERS.Manual,
     USAGE_HISTORY_SYNC_TRIGGERS.AfterRefresh,
@@ -193,6 +215,108 @@ describe("usageHistory sync (MSW)", () => {
   })
 
   afterEach(() => vi.restoreAllMocks())
+
+  it("keeps measured zeros and marks partial token counts on compatible logs", async () => {
+    const accountId = await createTestAccount("https://example.test")
+    const created_at = Math.floor(Date.now() / 1000) - 1
+    const row = createConsumeLogItem({ created_at, prompt_tokens: 10 })
+    const items = [
+      { ...row, model_name: "measured", completion_tokens: "0" },
+      { ...row, model_name: "missing", completion_tokens: undefined },
+      { ...row, model_name: "invalid", completion_tokens: " " },
+    ]
+    vi.spyOn(newApiFamilyRequests, "data").mockResolvedValue({
+      items,
+      total: items.length,
+    })
+    const result = await syncUsageHistoryForAccount({
+      accountId,
+      trigger: USAGE_HISTORY_SYNC_TRIGGERS.Manual,
+      force: true,
+    })
+    expect(result.ingestedCount).toBe(3)
+    const store = await usageHistoryStorage.getAccountStore(accountId)
+    const day = getDayKeyFromUnixSeconds(created_at)
+    expect(store.daily[day]).toMatchObject({
+      totalTokens: 30,
+      tokensIncomplete: true,
+    })
+    expect(store.dailyByModel.measured?.[day]?.tokensIncomplete).toBeUndefined()
+    expect(store.dailyByModel.missing?.[day]?.tokensIncomplete).toBe(true)
+    expect(store.dailyByModel.invalid?.[day]?.tokensIncomplete).toBe(true)
+  })
+
+  it.each([SITE_TYPES.NEW_API, SITE_TYPES.ANYROUTER])(
+    "limits streaming response coverage to confirmed New API logs on %s",
+    async (siteType) => {
+      const accountId = await createTestAccount(
+        "https://example.test",
+        siteType,
+      )
+      const created_at = Math.floor(Date.now() / 1000) - 1
+      const items = [
+        '{"frt":0}',
+        '{"frt":90,"sensitive":"ignored"}',
+        '{"frt":-1000}',
+        "bad",
+        "{}",
+        '{"frt":"23"}',
+        '{"frt":null}',
+        '{"frt":45}',
+        '{"frt":33}',
+        '{"frt":1e308}',
+        '{"frt":1e308}',
+      ].map((other, i) => ({
+        ...createConsumeLogItem({
+          created_at,
+          quota: i + 1,
+          other,
+          use_time: 6,
+        }),
+        is_stream: i === 8 ? undefined : i !== 7,
+        firstTokenMs: 777,
+        firstResponseMs: 888,
+      }))
+      vi.spyOn(newApiFamilyRequests, "data").mockResolvedValue({
+        items,
+        total: items.length,
+      })
+      const run = () =>
+        syncUsageHistoryForAccount({
+          accountId,
+          trigger: USAGE_HISTORY_SYNC_TRIGGERS.Manual,
+          force: true,
+        })
+      expect(await run()).toMatchObject({
+        status: "success",
+        ingestedCount: 11,
+      })
+      expect(await run()).toMatchObject({ status: "success", ingestedCount: 0 })
+      const store = await usageHistoryStorage.getAccountStore(accountId)
+      const day = getDayKeyFromUnixSeconds(created_at)
+      expect(store.daily[day]?.requests).toBe(11)
+      for (const days of [
+        store.latencyDaily,
+        store.latencyDailyByModel["gpt-4"],
+        store.latencyDailyByToken["1"],
+        store.latencyDailyByTokenByModel["1"]?.["gpt-4"],
+      ]) {
+        const timing = days?.[day]
+        expect(timing).toMatchObject({ count: 11, slowCount: 11, sum: 66 })
+        expect(timing?.firstTokenMs).toBeUndefined()
+        if (siteType === SITE_TYPES.NEW_API)
+          expect(timing?.firstResponseMs).toEqual({
+            count: 2,
+            eligible: 9,
+            sum: 90,
+            max: 90,
+            buckets: [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          })
+        else expect(timing?.firstResponseMs).toBeUndefined()
+      }
+      expect(JSON.stringify(store)).not.toContain("sensitive")
+    },
+  )
 
   it("recovers an opted-in saved Cookie once and uses it on subsequent pages", async () => {
     const accountId = await createCookieAccount(true)
@@ -260,79 +384,96 @@ describe("usageHistory sync (MSW)", () => {
     },
   )
 
-  it("syncs RelayFor pagination into model, key and daily history without duplicate ingestion", async () => {
-    const now = Date.UTC(2026, 9, 20, 12)
-    vi.spyOn(Date, "now").mockReturnValue(now)
-    const accountId = await createTestAccount(
-      "https://relayfor.xyz",
-      "relayfor",
-    )
-    const pages: number[] = []
-    server.use(
-      http.get("https://relayfor.xyz/api/user/logs", ({ request }) => {
-        const url = new URL(request.url)
-        const page = Number(url.searchParams.get("page"))
-        pages.push(page)
-        expect(url.searchParams.get("start_timestamp")).toBeTruthy()
-        expect(url.searchParams.get("sort_order")).toBe("desc")
-        return HttpResponse.json({
-          total_pages: 2,
-          items: [
-            {
-              id: page,
-              created_at: new Date(now - page * 1000).toISOString(),
-              model: "gpt-4o",
-              quota: 500000,
-              billing_detail: { refund_quota: page === 1 ? 100000 : 200000 },
-              prompt_tokens: 10,
-              completion_tokens: 5,
-              token_id: 7,
-              token_name: "Work",
-              duration_ms: 1000,
-            },
-          ],
-        })
-      }),
-    )
-    const config = {
-      enabled: true,
-      retentionDays: 30,
-      scheduleMode: USAGE_HISTORY_SCHEDULE_MODE.MANUAL,
-      syncIntervalMinutes: 60,
-    }
-    const params = {
-      accountId,
-      trigger: USAGE_HISTORY_SYNC_TRIGGERS.Manual,
-      force: true,
-      timeZone: "UTC",
-      config,
-    }
-    await expect(syncUsageHistoryForAccount(params)).resolves.toMatchObject({
-      status: "success",
-      pagesFetched: 2,
-      ingestedCount: 2,
-    })
-    const store = await usageHistoryStorage.getAccountStore(accountId)
-    expect(store.daily["2026-10-20"]).toMatchObject({
-      requests: 2,
-      consumption: [
-        expect.objectContaining({
-          asset: { kind: "currency", code: "USD" },
-          amount: expect.objectContaining({ value: "1.4" }),
+  it.each([
+    [10, 30, false],
+    [0, 20, false],
+    [-1, 20, true],
+    [undefined, 20, true],
+    ["invalid", 20, true],
+  ] as const)(
+    "syncs paginated RelayFor charges once with prompt_tokens=%s on the newest row",
+    async (prompt, totalTokens, incomplete) => {
+      const now = Date.UTC(2026, 9, 20, 12)
+      vi.spyOn(Date, "now").mockReturnValue(now)
+      const accountId = await createTestAccount(
+        "https://relayfor.xyz",
+        "relayfor",
+      )
+      const pages: number[] = []
+      server.use(
+        http.get("https://relayfor.xyz/api/user/logs", ({ request }) => {
+          const url = new URL(request.url)
+          const page = Number(url.searchParams.get("page"))
+          pages.push(page)
+          expect(url.searchParams.get("start_timestamp")).toBeTruthy()
+          expect(url.searchParams.get("sort_order")).toBe("desc")
+          return HttpResponse.json({
+            total_pages: 2,
+            items: [
+              {
+                id: page,
+                created_at: new Date(now - page * 1000).toISOString(),
+                model: "gpt-4o",
+                quota: 500000,
+                billing_detail: { refund_quota: page === 1 ? 100000 : 200000 },
+                prompt_tokens: page === 1 ? prompt : 10,
+                completion_tokens: 5,
+                token_id: 7,
+                token_name: "Work",
+                duration_ms: 1000,
+              },
+            ],
+          })
         }),
-      ],
-      totalTokens: 30,
-    })
-    expect(store.dailyByModel["gpt-4o"]?.["2026-10-20"]).toMatchObject({
-      requests: 2,
-    })
-    expect(store.tokenNamesById["7"]).toBe("Work")
-    await expect(syncUsageHistoryForAccount(params)).resolves.toMatchObject({
-      status: "success",
-      ingestedCount: 0,
-    })
-    expect(pages).toEqual([1, 2, 1, 2])
-  })
+      )
+      const config = {
+        enabled: true,
+        retentionDays: 30,
+        scheduleMode: USAGE_HISTORY_SCHEDULE_MODE.MANUAL,
+        syncIntervalMinutes: 60,
+      }
+      const params = {
+        accountId,
+        trigger: USAGE_HISTORY_SYNC_TRIGGERS.Manual,
+        force: true,
+        timeZone: "UTC",
+        config,
+      }
+      await expect(syncUsageHistoryForAccount(params)).resolves.toMatchObject({
+        status: "success",
+        pagesFetched: 2,
+        ingestedCount: 2,
+      })
+      const store = await usageHistoryStorage.getAccountStore(accountId)
+      expect(store.daily["2026-10-20"]).toMatchObject({
+        requests: 2,
+        consumption: [
+          expect.objectContaining({
+            asset: { kind: "currency", code: "USD" },
+            amount: expect.objectContaining({ value: "1.4" }),
+          }),
+        ],
+        totalTokens,
+      })
+      for (const aggregate of [
+        store.daily["2026-10-20"],
+        store.dailyByModel["gpt-4o"]?.["2026-10-20"],
+        store.dailyByToken["7"]?.["2026-10-20"],
+      ]) {
+        expect(aggregate?.totalTokens).toBe(totalTokens)
+        expect(!!aggregate?.tokensIncomplete).toBe(incomplete)
+      }
+      expect(store.dailyByModel["gpt-4o"]?.["2026-10-20"]).toMatchObject({
+        requests: 2,
+      })
+      expect(store.tokenNamesById["7"]).toBe("Work")
+      await expect(syncUsageHistoryForAccount(params)).resolves.toMatchObject({
+        status: "success",
+        ingestedCount: 0,
+      })
+      expect(pages).toEqual([1, 2, 1, 2])
+    },
+  )
 
   it.each([
     [Number.NaN, 1],
@@ -396,6 +537,369 @@ describe("usageHistory sync (MSW)", () => {
     )
   })
 
+  it.each([0, 201])(
+    "uses user-command protection only on manual sync and cancels before advancing a page cursor (total %i)",
+    async (total) => {
+      const accountId = await createTestAccount("https://manual.invalid")
+      const controller = new AbortController()
+      const request = vi
+        .spyOn(newApiFamilyRequests, "data")
+        .mockImplementation(async () => {
+          controller.abort()
+          return { items: [], total }
+        })
+      const result = await syncUsageHistoryForAccount({
+        accountId,
+        trigger: USAGE_HISTORY_SYNC_TRIGGERS.Manual,
+        force: true,
+        signal: controller.signal,
+      })
+      expect(
+        request.mock.calls[0]?.[0].protectionBypassExecution,
+      ).toMatchObject({
+        kind: "user_command",
+        command: "sync_usage_history",
+        surface: "options",
+      })
+      expect(result.status).toBe("skipped")
+      expect(request).toHaveBeenCalledOnce()
+      expect(
+        (await usageHistoryStorage.getAccountStore(accountId)).status.state,
+      ).toBe("never")
+      request.mockResolvedValue({ items: [], total: 0 })
+      await syncUsageHistoryForAccount({
+        accountId,
+        trigger: USAGE_HISTORY_SYNC_TRIGGERS.PageOpen,
+      })
+      expect(request).toHaveBeenCalledTimes(2)
+      expect(
+        request.mock.calls[1]?.[0].protectionBypassExecution,
+      ).toBeUndefined()
+    },
+  )
+
+  it.each([true, false])(
+    "rechecks pending targets against current history for manual commands (enabled=%s)",
+    async (enabled) => {
+      await userPreferences.savePreferences({
+        usageHistory: {
+          enabled,
+          scheduleMode: "manual",
+          syncIntervalMinutes: 360,
+        },
+      })
+      const fresh = await createTestAccount("https://fresh.invalid")
+      const cooling = await createTestAccount("https://cooling.invalid")
+      const due = await createTestAccount("https://due.invalid")
+      const accountIds = [fresh, cooling, due]
+      const now = Date.now()
+      await usageHistoryStorage.updateAccountStore(fresh, (store) => {
+        store.status = { state: "success", lastSuccessAt: now }
+      })
+      await usageHistoryStorage.updateAccountStore(cooling, (store) => {
+        store.status = { state: "unsupported", unsupportedUntil: now + 3600000 }
+      })
+      await usageHistoryStorage.updateAccountStore(due, (store) => {
+        store.status = {
+          state: "error",
+          lastSuccessAt: now - 3600000,
+          lastSyncAt: now,
+        }
+      })
+      const request = vi
+        .spyOn(newApiFamilyRequests, "data")
+        .mockResolvedValue({ items: [], total: 0 })
+      const result = await resolveUsageHistorySyncNowMessage({
+        runId: "pending",
+        accountIds,
+        pendingOnly: true,
+      })
+      expect(request.mock.calls.map(([req]) => req.baseUrl)).toEqual([
+        "https://due.invalid",
+      ])
+      expect(
+        request.mock.calls[0]?.[0].protectionBypassExecution,
+      ).toMatchObject({
+        kind: "user_command",
+        command: "sync_usage_history",
+        surface: "options",
+      })
+      expect(result).toMatchObject({
+        success: true,
+        data: { totals: { success: 1, skipped: 2 } },
+      })
+
+      request.mockClear()
+      await resolveUsageHistorySyncNowMessage({
+        runId: "immediate",
+        accountIds,
+      })
+      expect(request.mock.calls.map(([req]) => req.baseUrl)).toEqual([
+        "https://fresh.invalid",
+        "https://cooling.invalid",
+        "https://due.invalid",
+      ])
+    },
+  )
+
+  it.each(["off", "manual", "disabled"] as const)(
+    "rechecks queued accounts after %s",
+    async (change) => {
+      const a = await createTestAccount("https://a.invalid")
+      const b = await createTestAccount("https://b.invalid")
+      const manual = change === "disabled"
+      await userPreferences.savePreferences({
+        usageHistory: { enabled: !manual, scheduleMode: "afterRefresh" },
+      })
+      const request = vi
+        .spyOn(newApiFamilyRequests, "data")
+        .mockImplementation(async () => {
+          if (manual) await accountMutations.setAccountDisabled(b, true)
+          else
+            await userPreferences.savePreferences({
+              usageHistory:
+                change === "off"
+                  ? { enabled: false }
+                  : { scheduleMode: "manual" },
+            })
+          return { items: [], total: 0 }
+        })
+      const result = await usageHistoryScheduler.runPageSync({
+        pageOpen: !manual,
+        accountIds: [a, b],
+      })
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(result?.totals).toMatchObject({ success: 1, skipped: 1 })
+    },
+  )
+
+  it.each([
+    { enabled: false },
+    { scheduleMode: USAGE_HISTORY_SCHEDULE_MODE.MANUAL },
+  ])(
+    "stops before requesting the next page after a policy change to %j",
+    async (change) => {
+      const accountId = await createTestAccount("https://pages.invalid")
+      await userPreferences.savePreferences({
+        usageHistory: { enabled: true, scheduleMode: "afterRefresh" },
+      })
+      const request = vi
+        .spyOn(newApiFamilyRequests, "data")
+        .mockImplementation(async () => {
+          await userPreferences.savePreferences({ usageHistory: change })
+          return { items: [], total: REQUEST_CONFIG.DEFAULT_PAGE_SIZE + 1 }
+        })
+      const result = await usageHistoryScheduler.runPageSync({
+        pageOpen: true,
+        accountIds: [accountId],
+      })
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(result?.totals.skipped).toBe(1)
+      expect(
+        (await usageHistoryStorage.getSyncState(accountId)).status
+          .lastSuccessAt,
+      ).toBeUndefined()
+    },
+  )
+
+  it("retains the success receipt if the final write wins cancellation", async () => {
+    const accountId = await createTestAccount("https://final.invalid")
+    const commit = usageHistoryStorage.commitSync.bind(usageHistoryStorage)
+    vi.spyOn(usageHistoryStorage, "commitSync").mockImplementationOnce(
+      async (...args) => {
+        const receipt = await commit(...args)
+        usageHistoryScheduler.controlSync("final", true)
+        return receipt
+      },
+    )
+    vi.spyOn(newApiFamilyRequests, "data").mockResolvedValue({
+      items: [],
+      total: 0,
+    })
+    const result = await usageHistoryScheduler.runPageSync({
+      runId: "final",
+      accountIds: [accountId],
+    })
+    expect(result?.totals.success).toBe(1)
+    expect(result?.cancelled).toBeFalsy()
+  })
+
+  it("skips a pre-cancelled account without issuing a request", async () => {
+    const accountId = await createTestAccount("https://aborted.invalid")
+    const request = vi
+      .spyOn(newApiFamilyRequests, "data")
+      .mockResolvedValue({ items: [], total: 0 })
+    const result = await syncUsageHistoryForAccount({
+      accountId,
+      trigger: USAGE_HISTORY_SYNC_TRIGGERS.Manual,
+      force: true,
+      signal: AbortSignal.abort(),
+    })
+    expect(request).not.toHaveBeenCalled()
+    expect(result.status).toBe("skipped")
+  })
+
+  it("cancels a collected account while its locked commit reads retention", async () => {
+    const accountId = await createTestAccount("https://cancel.invalid")
+    const before = await usageHistoryStorage.getSyncState(accountId)
+    const prefs = await userPreferences.getPreferencesStrict()
+    vi.spyOn(newApiFamilyRequests, "data").mockImplementation(async () => {
+      vi.spyOn(userPreferences, "getPreferencesStrict").mockImplementationOnce(
+        async () => {
+          expect(usageHistoryScheduler.controlSync("commit", true)).toEqual({
+            completed: 0,
+          })
+          return prefs
+        },
+      )
+      return {
+        items: [
+          createConsumeLogItem({ created_at: Math.floor(Date.now() / 1000) }),
+        ],
+        total: 1,
+      }
+    })
+    const result = await usageHistoryScheduler.runPageSync({
+      runId: "commit",
+      accountIds: [accountId],
+    })
+    expect(await usageHistoryStorage.getSyncState(accountId)).toEqual(before)
+    expect(result).toMatchObject({
+      cancelled: true,
+      totals: { skipped: 1, success: 0 },
+    })
+  })
+
+  it("does not admit automatic or manual imports on failed preference reads", async () => {
+    const id = await createTestAccount("https://unknown.invalid")
+    vi.spyOn(userPreferences, "getPreferencesStrict").mockRejectedValue(
+      new Error("read failed"),
+    )
+    vi.spyOn(userPreferences, "getPreferences").mockResolvedValue({
+      ...(await userPreferences.getPreferences()),
+      usageHistory: {
+        enabled: true,
+        retentionDays: 30,
+        scheduleMode: "afterRefresh",
+        syncIntervalMinutes: 360,
+      },
+    })
+    const request = vi
+      .spyOn(newApiFamilyRequests, "data")
+      .mockResolvedValue({ items: [], total: 0 })
+    await usageHistoryScheduler.runAfterRefreshSync([id])
+    const manual = await resolveUsageHistorySyncNowMessage({
+      accountIds: [id],
+      runId: "manual",
+    })
+    expect(request).not.toHaveBeenCalled()
+    expect(manual).toMatchObject({ success: false, error: "read failed" })
+  })
+
+  it.each([false, true])(
+    "queues page imports behind refresh, rechecks freshness and isolates cancellation (%s)",
+    async (cancel) => {
+      const a = await createTestAccount("https://refresh.invalid")
+      const b = await createTestAccount("https://page.invalid")
+      await userPreferences.savePreferences({
+        usageHistory: { enabled: true, scheduleMode: "afterRefresh" },
+      })
+      const started = createDeferred<void>()
+      const finish = createDeferred<void>()
+      const request = vi
+        .spyOn(newApiFamilyRequests, "data")
+        .mockImplementation(async () => {
+          started.resolve()
+          await finish.promise
+          return { items: [], total: 0 }
+        })
+      const active = usageHistoryScheduler.runAfterRefreshSync([a])
+      await started.promise
+      const queued = usageHistoryScheduler.runPageSync({
+        pageOpen: true,
+        runId: "waiting",
+        accountIds: [a, b],
+      })
+      const progress = usageHistoryScheduler.controlSync("waiting", cancel)
+      finish.resolve()
+      expect((await active)?.totals.success).toBe(1)
+      const result = await queued
+      expect(progress).toEqual({ completed: 0 })
+      expect(result?.perAccount.map((x) => x.status)).toEqual(
+        cancel ? [] : ["skipped", "success"],
+      )
+      expect(request).toHaveBeenCalledTimes(cancel ? 1 : 2)
+      expect(usageHistoryScheduler.controlSync("waiting")).toBeNull()
+    },
+  )
+
+  it("skips an account disabled after the page sync batch started", async () => {
+    const accountId = await createTestAccount("https://disabled.invalid")
+    const account = await accountQueries.getAccountById(accountId)
+    vi.spyOn(accountQueries, "getAccountById").mockResolvedValueOnce({
+      ...account!,
+      disabled: true,
+    })
+    const request = vi
+      .spyOn(newApiFamilyRequests, "data")
+      .mockResolvedValue({ items: [], total: 0 })
+    const result = await syncUsageHistoryForAccount({
+      accountId,
+      trigger: USAGE_HISTORY_SYNC_TRIGGERS.PageOpen,
+    })
+    expect(result.status).toBe("skipped")
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it("uses successful sync time for page freshness and after-refresh retries", async () => {
+    const now = Date.now()
+    const accountId = await createTestAccount("https://freshness.invalid")
+    const request = vi
+      .spyOn(newApiFamilyRequests, "data")
+      .mockResolvedValue({ items: [], total: 0 })
+    const config: UsageHistoryPreferences = {
+      enabled: true,
+      retentionDays: 7,
+      scheduleMode: USAGE_HISTORY_SCHEDULE_MODE.AFTER_REFRESH,
+      syncIntervalMinutes: 360,
+    }
+    const open = () =>
+      syncUsageHistoryForAccount({
+        accountId,
+        trigger: USAGE_HISTORY_SYNC_TRIGGERS.PageOpen,
+        config,
+      })
+    await usageHistoryStorage.updateAccountStore(accountId, (store) => {
+      store.status = { state: "success", lastSyncAt: now, lastSuccessAt: now }
+    })
+    expect((await open()).status).toBe("skipped")
+    await usageHistoryStorage.updateAccountStore(accountId, (store) => {
+      store.status = {
+        state: "error",
+        lastSyncAt: now,
+        lastSuccessAt: now - 3600001,
+      }
+    })
+    expect((await open()).status).toBe("success")
+    await usageHistoryStorage.updateAccountStore(accountId, (store) => {
+      store.status = { state: "error", lastSyncAt: now }
+    })
+    expect(
+      (
+        await syncUsageHistoryForAccount({
+          accountId,
+          trigger: USAGE_HISTORY_SYNC_TRIGGERS.AfterRefresh,
+          config,
+        })
+      ).status,
+    ).toBe("success")
+    config.scheduleMode = USAGE_HISTORY_SCHEDULE_MODE.MANUAL
+    await usageHistoryStorage.updateAccountStore(accountId, (store) => {
+      store.status = { state: "never" }
+    })
+    expect((await open()).status).toBe("skipped")
+    expect(request).toHaveBeenCalledTimes(2)
+  })
   it.each([
     [60, 3600000],
     [2.9, 120000],
@@ -878,7 +1382,9 @@ describe("usageHistory sync (MSW)", () => {
     const accountId = await createTestAccount(baseUrl)
 
     const nowUnixSeconds = Math.floor(Date.now() / 1000)
-    const newestCreatedAt = nowUnixSeconds - 10
+    // Exercise paging across UTC midnight regardless of the runner's clock.
+    const newestCreatedAt =
+      (Math.floor(nowUnixSeconds / 86_400) - 1) * 86_400 + 56
 
     const dataset: LogItem[] = Array.from({ length: 101 }).map((_, index) => {
       // Newest-first ordering (page 1 is newest).
@@ -954,14 +1460,18 @@ describe("usageHistory sync (MSW)", () => {
     )
 
     const dayKey = getDayKeyFromUnixSeconds(newestCreatedAt, "UTC")
-    expect(atIndex(accountStoreAfterFirst.daily, dayKey)).toMatchObject({
-      consumption: [
-        expect.objectContaining({
-          asset: { kind: "currency", code: "USD" },
-          amount: expect.objectContaining({ value: "0.000202" }),
-        }),
-      ],
-    })
+    const previousDay = getDayKeyFromUnixSeconds(newestCreatedAt - 100, "UTC")
+    for (const [day, requests, value] of [
+      [previousDay, 44, "0.000088"],
+      [dayKey, 57, "0.000114"],
+    ] as const) {
+      expect(atIndex(accountStoreAfterFirst.daily, day)).toMatchObject({
+        requests,
+        consumption: [
+          { asset: { kind: "currency", code: "USD" }, amount: { value } },
+        ],
+      })
+    }
     expect(
       atIndex(accountStoreAfterFirst.dailyByToken, "1")[dayKey],
     ).toBeDefined()

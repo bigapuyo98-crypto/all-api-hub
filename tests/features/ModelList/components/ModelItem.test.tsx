@@ -6,7 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { CURRENCIES } from "~/constants/money"
 import { loadModelCardSample } from "~/features/DevPanel/modelCardLoaders"
+import { MODEL_LIST_GROUP_SEMANTICS } from "~/features/ModelList/catalog/modelManagementSources"
 import { MODEL_GROUP_ACCESS_STATES } from "~/features/ModelList/groups/groupContext"
+import { MODEL_LIST_GROUP_SELECTION_SCOPES } from "~/features/ModelList/groups/groupSelectionScopes"
 import { ModelDisplay } from "~/features/ModelList/presentation/ModelDisplay"
 import ModelItem from "~/features/ModelList/presentation/ModelItem"
 import { calculateModelListPrices } from "~/features/ModelList/pricing/priceEvaluation"
@@ -34,6 +36,7 @@ import {
   MODEL_DISPLAY_FACT_LABELS,
   MODEL_DISPLAY_FACT_TYPES,
   MODEL_DISPLAY_SECTION_LABELS,
+  MODEL_PRESENTATION_SUMMARY_LAYOUTS,
 } from "~/services/models/modelDisplayFacts"
 import type { CalculatedPrice } from "~/services/models/utils/modelPricing"
 import {
@@ -185,12 +188,20 @@ vi.mock("~/features/ModelList/presentation/ModelItem/ModelItemHeader", () => ({
 
 vi.mock(
   "~/features/ModelList/presentation/ModelItem/ModelItemDescription",
-  () => ({
-    ModelItemDescription: () => {
-      descriptionRenderSpy()
-      return <div data-testid="model-description" />
-    },
-  }),
+  async (importOriginal) => {
+    const { ModelItemDescription } =
+      await importOriginal<
+        typeof import("~/features/ModelList/presentation/ModelItem/ModelItemDescription")
+      >()
+    return {
+      ModelItemDescription: (
+        props: React.ComponentProps<typeof ModelItemDescription>,
+      ) => {
+        descriptionRenderSpy()
+        return <ModelItemDescription {...props} />
+      },
+    }
+  },
 )
 
 vi.mock("~/features/ModelList/presentation/ModelItem/ModelItemPricing", () => ({
@@ -1408,6 +1419,24 @@ describe("ModelItem", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("reveals the full provider description only inside model details", async () => {
+    const user = userEvent.setup()
+    const props = createExpandableProps()
+    props.model.presentation = { descriptionInDetails: true }
+    renderWithProviders(<ModelItem {...props} />, {
+      withUserPreferencesProvider: false,
+      withThemeProvider: false,
+    })
+    expect(screen.queryByTitle("Fast model")).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", {
+        name: "disclosure.details disclosure.expand",
+      }),
+    )
+    expect(screen.getByTitle("Fast model")).toBeVisible()
+    expect(screen.getByTitle("Fast model").style.webkitLineClamp).toBeFalsy()
+  })
+
   it("focuses the panel from the single account disclosure and collapses it again", async () => {
     const user = userEvent.setup()
     const props = createExpandableProps()
@@ -1736,6 +1765,46 @@ describe("ModelItem", () => {
       screen.getByText("displayFacts.maximumOutputTokens"),
     ).toBeInTheDocument()
     expect(screen.getByText("displayFacts.tokenCount")).toBeInTheDocument()
+  })
+
+  it("keeps native per-call facts and published pricing on one compact row", async () => {
+    const props = createDefaultProps()
+    renderWithProviders(
+      <ModelItem
+        {...props}
+        model={{
+          ...props.model,
+          presentation: {
+            summaryLayout: MODEL_PRESENTATION_SUMMARY_LAYOUTS.Inline,
+            summaryFacts: [
+              {
+                type: MODEL_DISPLAY_FACT_TYPES.Text,
+                label: MODEL_DISPLAY_FACT_LABELS.NativeRequestPrice,
+                value: "1 幕票",
+                unit: "request",
+              },
+            ],
+          },
+          price_metadata: {
+            source: "provider-catalog",
+            precision: "exact",
+            usd_to_cny_rate: 7.2,
+          },
+        }}
+        calculatedPrice={{
+          kind: "per-call",
+          usdPerCall: 0.0020833333333333333,
+        }}
+      />,
+    )
+
+    const facts = await screen.findByTestId("model-display-fact")
+    expect(facts).toHaveTextContent("1 幕票/scenario.requestUnit")
+    const summaryRow = facts.parentElement?.parentElement
+    const pricing = screen.getByTestId("model-pricing")
+
+    expect(summaryRow).toContainElement(pricing)
+    expect(summaryRow).toHaveClass("flex", "flex-wrap")
   })
 
   it("copies the exact request model id when a readable display name is present", async () => {
@@ -2452,6 +2521,92 @@ describe("ModelItem", () => {
     expect(
       screen.getByText("sourceLabels.personalizedCatalogBadge"),
     ).toBeInTheDocument()
+  })
+
+  it("keeps public provenance while offering account actions for a selected account", async () => {
+    const props = createDefaultProps()
+    const open = vi.fn()
+    const verifyApi = vi.fn()
+    const verifyCli = vi.fn()
+    const user = userEvent.setup()
+    const accountProps = {
+      ...props,
+      source: {
+        ...props.source,
+        groupSemantics: MODEL_LIST_GROUP_SEMANTICS.PUBLISHED_CATALOG,
+        capabilities: {
+          ...props.source.capabilities,
+          supportsTokenCompatibility: true,
+          supportsCredentialVerification: true,
+          supportsCliVerification: true,
+        },
+      },
+      sourceIdentity: createProviderCatalogModelListSourceIdentity({
+        sourceId: "gptgod-public",
+        provider: SITE_TYPES.GPTGOD,
+        providerName: "GPT-GOD",
+      }),
+      groupContext: {
+        accessState: MODEL_GROUP_ACCESS_STATES.PUBLISHED,
+        supportedGroups: ["default", "vip"],
+        usableGroups: ["default", "vip"],
+        priceableGroups: ["default", "vip"],
+      },
+      activeGroupContext: {
+        activeUsableGroups: ["vip"],
+        activePriceableGroups: ["vip"],
+        actionGroups: ["vip"],
+      },
+      onOpenModelKeyDialog: open,
+    }
+    const { rerender } = renderWithProviders(
+      <ModelItem
+        {...accountProps}
+        groupSelectionScope={MODEL_LIST_GROUP_SELECTION_SCOPES.ALL_ACCOUNTS}
+      />,
+      { withUserPreferencesProvider: false, withThemeProvider: false },
+    )
+    expect(screen.queryByRole("button", { name: "key" })).toBeNull()
+
+    rerender(
+      <ModelItem
+        {...accountProps}
+        sourceIdentity={createProviderCatalogModelListSourceIdentity({
+          sourceId: "gptgod-public",
+          provider: SITE_TYPES.GPTGOD,
+          providerName: "GPT-GOD",
+          catalogUrl: "https://gptgod.online/token/price",
+          hasSelectedAccount: true,
+        })}
+        onVerifyModel={verifyApi}
+        onVerifyCliSupport={verifyCli}
+      />,
+    )
+    expect(
+      screen.getByRole("link", { name: "sourceLabels.publicCatalogBadge" }),
+    ).toHaveAttribute("href", "https://gptgod.online/token/price")
+    expect(
+      screen.getByRole("button", { name: "actions.copySiteUrl" }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "actions.openSite" }),
+    ).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "key" }))
+    await user.click(screen.getByRole("button", { name: "verify-api" }))
+    await user.click(screen.getByRole("button", { name: "verify-cli" }))
+    expect(open).toHaveBeenCalledWith(
+      props.source.account,
+      props.model.model_name,
+      ["vip"],
+    )
+    expect(verifyApi.mock.calls[0]?.slice(1, 3)).toEqual([
+      props.model.model_name,
+      ["vip"],
+    ])
+    expect(verifyCli.mock.calls[0]?.slice(1, 3)).toEqual([
+      props.model.model_name,
+      ["vip"],
+    ])
   })
 
   it("treats expansion as controlled only when both props are provided", async () => {

@@ -23,6 +23,10 @@ import { buildDayaCatalog } from "~/services/apiAdapters/daya/modelCatalog"
 import { createEmRankSnapshot } from "~/services/apiAdapters/emrank/modelCatalog"
 import { buildFoxCodeCatalog } from "~/services/apiAdapters/foxcode/modelCatalog"
 import { loadFreeModelCatalog } from "~/services/apiAdapters/freemodel/modelCatalog"
+import {
+  createGptGodCatalog,
+  gptGodProviderModelCatalog,
+} from "~/services/apiAdapters/gptgod/modelCatalog"
 import { buildGrsaiPricingResponse } from "~/services/apiAdapters/grsai/catalogMapping"
 import {
   createKimiOpenPlatformProviderModelCatalog,
@@ -70,6 +74,7 @@ import {
 } from "~/services/apiAdapters/sub2api/models/catalogPricing"
 import { resolveSub2ApiKeyGroupForPriceEstimation } from "~/services/apiAdapters/sub2api/models/dashboardEstimates"
 import { createTeamorouterCatalogSnapshot } from "~/services/apiAdapters/teamorouter/modelCatalog"
+import { createWeiwanCatalog } from "~/services/apiAdapters/weiwan/modelPricing"
 import {
   parseXiaoenPricing,
   retainRuntimeModels,
@@ -232,6 +237,7 @@ function providerSample(
             sourceId: source.id,
             provider: source.provider,
             providerName: source.displayName,
+            catalogUrl: source.catalogUrl,
           }),
   )
 }
@@ -524,6 +530,11 @@ const loaders: Record<SyncModelSample, (selected?: string) => ModelListItem[]> =
         openRouterProviderModelCatalog,
         openRouterPublic(catalogs.specs),
       ),
+    gptgod: () =>
+      providerSample(
+        gptGodProviderModelCatalog,
+        createGptGodCatalog(catalogs.gptGodCatalogPacket()),
+      ),
     nano: () =>
       providerSample(
         nanoGptProviderModelCatalog,
@@ -638,6 +649,9 @@ const loaders: Record<SyncModelSample, (selected?: string) => ModelListItem[]> =
     relay: relaySample,
     "relay-error": () => relaySample(undefined, false),
     reference: () => referenceSample(),
+    weiwan: accountPacket("weiwan", () =>
+      createWeiwanCatalog(catalogs.weiwan, "https://mujian.online/"),
+    ),
     dahl: accountPacket("dahl", () =>
       createDahlSnapshot(parseDahlModels(catalogs.dahl)),
     ),

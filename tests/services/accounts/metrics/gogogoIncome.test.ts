@@ -8,6 +8,7 @@ import {
   getProjectedConsumptionFacts,
 } from "~/services/accounts/metrics/consumptionProjection"
 import { accountAward } from "~/services/checkin/autoCheckin/awards"
+import { AuthTypeEnum } from "~/types/auth"
 import { CHECKIN_RESULT_STATUS } from "~/types/autoCheckin"
 import { calculateTotalIncomeForSites } from "~/utils/core/formatters"
 import {
@@ -59,8 +60,29 @@ function site(id: string, userId: string, baseUrl = `https://${id}.example`) {
   }
 }
 
+it("Luna 改用 Cookie 后，行和汇总都排除旧的轻享回执，本站奖励也不作轻享收入", () => {
+  const account = site("luna", "11", "https://luna-ai.shop")
+  const token = { ...account, authType: AuthTypeEnum.AccessToken }
+  expect(getDisplayIncomeProjection([token], now).amount.USD).toBe(10.75)
+  const browser = { ...token, authType: AuthTypeEnum.Cookie }
+  const luna = {
+    ...browser,
+    latestCheckInAwardResult: {
+      ...browser.latestCheckInAwardResult,
+      methodId: AUTO_CHECKIN_METHOD_IDS.LunaAiDailyCheckIn,
+    },
+  }
+  for (const current of [browser, luna]) {
+    expect(getDisplayIncomeProjection([current], now).groups).toEqual([])
+    expect(calculateTotalIncomeForSites([current], now).groups).toEqual([])
+  }
+})
+
 it("两份已保存的轻享AI 钱包回执各贡献一次部分收入，保留来源、观测与原始用途范围", () => {
-  const sites = [site("one", "11"), site("two", "22")]
+  const sites = [
+    site("one", "11", "https://gogogo.aiqingxiang.xyz"),
+    site("two", "22", "https://gogo.aiqingxiang.xyz"),
+  ]
   const saved = structuredClone(sites)
   for (const account of sites) {
     expect(getDisplayIncomeProjection([account], now).amount.USD).toBe(10.75)

@@ -423,6 +423,7 @@ export async function executeAccountCheckin(
       config: account.checkIn,
       siteType: account.site_type,
       siteUrl: account.site_url,
+      authType: account.authType,
     })
     const retryable = canAutomaticallyRetryCheckinResult(
       normalizedError,

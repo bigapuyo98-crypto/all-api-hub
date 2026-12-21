@@ -468,6 +468,8 @@
       "actions": {
         "save": "保存密钥"
       },
+      "adminPermission": "管理员权限",
+      "adminPermissionHelp": "允许该密钥调用管理接口，对应控制台的「Admin Permission」开关。默认关闭，仅当该密钥需要管理操作时再开启。",
       "aimlapi": {
         "allowedModels": "允许的模型",
         "allowedModelsHelp": "搜索模型名称或 ID；留空表示允许全部模型。",
@@ -679,6 +681,10 @@
         "weeklyTokens": "每周输入 token 上限",
         "zdr": "零数据保留",
         "zdrPolicy": "隐私路由策略"
+      },
+      "nofxone": {
+        "createUnavailable": "All API Hub 目前只能读取 NofxOne 密钥，无法在此创建。请前往 NofxOne 控制台管理密钥。",
+        "pointsQuota": "积分额度"
       },
       "novita": {
         "allEnabled": "全部已启用模型",

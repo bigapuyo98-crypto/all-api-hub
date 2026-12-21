@@ -2,6 +2,7 @@ import {
   AIHUBMIX_API_ORIGIN,
   AIMLAPI_API_BASE_URL,
   BANANAROUTER_WEB_ORIGIN,
+  GPTGOD_WEB_ORIGIN,
   GRSAI_CONSOLE_API_ORIGIN,
   KIMI_CONSOLE_ORIGIN,
   KIMI_GLOBAL_CONSOLE_ORIGIN,
@@ -12,6 +13,7 @@ import {
   REQUESTY_API_BASE_URL,
   SITE_TYPES as S,
   VERCEL_AI_GATEWAY_API_ORIGIN,
+  WEIWAN_ORIGINS,
   type SiteType,
 } from "~/services/accountSiteDefinitions/identifiers"
 import { AIMLAPI_ENDPOINTS } from "~/services/apiService/aimlapi/constants"
@@ -20,6 +22,7 @@ import { DAHL_MODELS_ENDPOINT } from "~/services/apiService/dahl/constants"
 import { DAYA_ENDPOINTS } from "~/services/apiService/daya/constants"
 import { EMRANK_ENDPOINTS } from "~/services/apiService/emrank/constants"
 import { FOXCODE_ENDPOINTS } from "~/services/apiService/foxcode/constants"
+import { GPTGOD_ENDPOINTS } from "~/services/apiService/gptgod/constants"
 import { GRSAI_ENDPOINTS } from "~/services/apiService/grsai/constants"
 import { KRILL_ENDPOINTS } from "~/services/apiService/krill/constants"
 import { MIDCODE_ENDPOINTS } from "~/services/apiService/midcode/constants"
@@ -34,6 +37,7 @@ import {
   SUB2API_GROUP_RATES_ENDPOINT,
   SUB2API_MODEL_PLAZA_ENDPOINT,
 } from "~/services/apiService/sub2api/type"
+import { WEIWAN_ENDPOINTS } from "~/services/apiService/weiwan/constants"
 import { XIAOEN_ENDPOINTS } from "~/services/apiService/xiaoen/constants"
 import { isRecord } from "~/utils/core/object"
 
@@ -60,10 +64,12 @@ const markdown: Endpoint = ["/docs/pricing.md", sourceIds.Markdown]
 
 /** Match registered endpoint suffixes behind optional deployment prefixes. A public request can omit siteType, never infer a protocol from /models alone. */
 const origins: Record<string, SiteType> = {
+  ...Object.fromEntries(WEIWAN_ORIGINS.map((origin) => [origin, S.WEIWAN])),
   [AIHUBMIX_API_ORIGIN]: S.AIHUBMIX,
   [OPENROUTER_WEB_ORIGIN]: S.OPENROUTER,
   [new URL(REQUESTY_API_BASE_URL).origin]: S.REQUESTY,
   [MIDCODE_WEB_ORIGIN]: S.MIDCODE,
+  [GPTGOD_WEB_ORIGIN]: S.GPTGOD,
   [NANOGPT_API_ORIGIN]: S.NANOGPT,
   [AIMLAPI_API_BASE_URL]: S.AIMLAPI,
   [KIMI_CONSOLE_ORIGIN]: S.KIMI,
@@ -102,6 +108,9 @@ const endpoints: Partial<Record<SiteType, Endpoint[]>> = {
   ],
   [S.KIMI]: [markdown],
   [S.KIMI_GLOBAL]: [markdown],
+  [S.GPTGOD]: [
+    [GPTGOD_ENDPOINTS.Groups + "/:code", sourceIds.Public, envelope.Data],
+  ],
   [S.NANOGPT]: [["/api/v1/models", sourceIds.Public]],
   [S.REQUESTY]: [["/v1/models", sourceIds.Public]],
   [S.NOVITA]: [["/openai/v1/models", sourceIds.Public]],
@@ -148,6 +157,7 @@ const endpoints: Partial<Record<SiteType, Endpoint[]>> = {
   ],
   [S.XIAOEN]: [[XIAOEN_ENDPOINTS.Models, sourceIds.Pricing]],
   [S.EMRANK]: [[EMRANK_ENDPOINTS.Catalog, sourceIds.Catalog]],
+  [S.WEIWAN]: [[WEIWAN_ENDPOINTS.Storefront, sourceIds.Pricing, envelope.Data]],
   [S.DAHL]: [[DAHL_MODELS_ENDPOINT, sourceIds.Catalog]],
 }
 
@@ -167,7 +177,9 @@ export function pricingWirePacket(hint: unknown, url: string, raw: unknown) {
   if (!site) return
   const requestPath = pathname.replace(/\/$/, "")
   const endpoint = pricingEndpoints(site).find(([path]) =>
-    requestPath.endsWith(path),
+    site === S.GPTGOD
+      ? requestPath.replace(/\/[^/]+$/, "/:code") === path
+      : requestPath.endsWith(path),
   )
   if (!endpoint) return
   const [, source, unwrap] = endpoint

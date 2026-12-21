@@ -6,6 +6,7 @@ import {
   CHECK_IN_METHOD_TODAY_STATUSES,
   CHECK_IN_SELECTION_STATUSES,
 } from "~/constants/checkIn"
+import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions"
 import {
   inspectAccountCheckIn,
   resolveSelectedCheckInMethod,
@@ -29,6 +30,7 @@ export const SITE_CHECK_IN_DISPLAY_KINDS = {
 } as const
 
 export const ACCOUNT_CHECK_IN_AUTOMATION_KINDS = {
+  ManualOnly: "manual-only",
   AccountDisabled: "account-disabled",
   Disabled: "disabled",
   GloballyDisabled: "globally-disabled",
@@ -42,7 +44,7 @@ export const CHECK_IN_CONFIGURATION_ACTIONS = {
 } as const
 
 type StatusAccount = Pick<DisplaySiteData, "checkIn" | "siteType"> &
-  Partial<Pick<DisplaySiteData, "baseUrl" | "disabled">>
+  Partial<Pick<DisplaySiteData, "baseUrl" | "disabled" | "authType">>
 type KnownStatus = Extract<
   CheckInMethodStatus,
   { outcome: typeof CHECK_IN_METHOD_STATUS_OUTCOMES.Known }
@@ -87,6 +89,7 @@ export function isSelectedCheckInStatusCurrent(
     config: account.checkIn,
     siteType: account.siteType,
     siteUrl: account.baseUrl,
+    authType: account.authType,
   })
   if (!methodId) return false
   const status = account.checkIn.methodKnowledge.methods[methodId]?.status
@@ -103,9 +106,14 @@ export function getSiteCheckInDisplayState(
     config: account.checkIn,
     siteType: account.siteType,
     siteUrl: account.baseUrl,
+    authType: account.authType,
   }
   const methodId = resolveSelectedCheckInMethod(input)
   if (!methodId) {
+    if (
+      getAccountSiteDefinition(account.siteType)?.onboarding?.manualCheckInOnly
+    )
+      return { kind: SITE_CHECK_IN_DISPLAY_KINDS.Manual }
     if (!account.checkIn.automaticExecutionEnabled) return null
     const inspection = inspectAccountCheckIn(input)
     return {
@@ -166,6 +174,8 @@ export function getAccountCheckInAutomationState(
   account: StatusAccount,
   globalEnabled: boolean,
 ) {
+  if (getAccountSiteDefinition(account.siteType)?.onboarding?.manualCheckInOnly)
+    return { kind: ACCOUNT_CHECK_IN_AUTOMATION_KINDS.ManualOnly }
   if (account.disabled)
     return { kind: ACCOUNT_CHECK_IN_AUTOMATION_KINDS.AccountDisabled }
   if (!account.checkIn.automaticExecutionEnabled)
@@ -176,6 +186,7 @@ export function getAccountCheckInAutomationState(
     config: account.checkIn,
     siteType: account.siteType,
     siteUrl: account.baseUrl,
+    authType: account.authType,
   })
   if (
     !executionEligibility.eligible &&

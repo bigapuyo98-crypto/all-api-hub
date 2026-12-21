@@ -175,6 +175,58 @@ const compatibleQuotaFixture = {
 } satisfies ProducerFixture
 
 const producerFixturesByFamily = {
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Nofxone]: {
+    baseUrl: "https://nofxone.com",
+    authType: AuthTypeEnum.Cookie,
+    expectedAvailability: {
+      consumption: providerDay,
+      requests: providerDay,
+      tokens: providerDay,
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://nofxone.com/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { userId: "user-1" },
+          user: { id: "user-1", name: "User" },
+        }),
+      ),
+      http.get("https://nofxone.com/en/dashboard", () =>
+        HttpResponse.html(
+          '<div data-slot="card"><div data-slot="card-description">Requests today</div><div data-slot="card-content"><p>0</p><p>0 tokens</p></div></div>',
+        ),
+      ),
+    ],
+    expectRequests: () => {},
+  },
+
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.GptGod]: {
+    baseUrl: "https://gptgod.online",
+    authType: AuthTypeEnum.Cookie,
+    expectedAvailability: {
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://gptgod.online/api/user/info", () =>
+        HttpResponse.json({
+          code: 0,
+          msg: "ok",
+          data: {
+            uid: 66348,
+            email: "user@example.invalid",
+            tokens: 10000,
+            checkin: true,
+            checkin_credits: { web: 2000, god_agent: 5000 },
+            invite_code: "code",
+          },
+        }),
+      ),
+    ],
+    expectRequests: () => {},
+  },
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Pmplan]: {
     baseUrl: "https://plan.pmcat.top",
     authType: AuthTypeEnum.Cookie,
@@ -1361,6 +1413,43 @@ const producerFixturesByFamily = {
       expect(collectedRequests.midcodeTokens).toBe(snapshotCount)
     },
   },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Weiwan]: {
+    baseUrl: "https://weiwan.me",
+    authType: AuthTypeEnum.Cookie,
+    expectedAvailability: {
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://weiwan.me/api/storefront/session", () =>
+        HttpResponse.json({
+          success: true,
+          message: "",
+          data: {
+            authenticated: true,
+            user: { id: 1, username: "user-1" },
+          },
+        }),
+      ),
+      http.get("https://weiwan.me/api/storefront/account", () =>
+        HttpResponse.json({
+          success: true,
+          message: "",
+          data: {
+            site_id: "qiyu",
+            unit: "点",
+            remaining_count: 40,
+            paid_count: 0,
+            gift_count: 40,
+            usage_count: 0,
+          },
+        }),
+      ),
+    ],
+    expectRequests: () => undefined,
+  },
 } satisfies Record<ProducerFamily, ProducerFixture>
 
 const getProducerFixture = (siteType: AccountSiteType): ProducerFixture => {
@@ -1399,7 +1488,8 @@ const createRequest = (siteType: AccountSiteType) => {
                     ? "10171"
                     : siteType === SITE_TYPES.PMPLAN ||
                         siteType === SITE_TYPES.REFABLE ||
-                        siteType === SITE_TYPES.SUB2API
+                        siteType === SITE_TYPES.SUB2API ||
+                        siteType === SITE_TYPES.WEIWAN
                       ? "1"
                       : siteType === SITE_TYPES.NANOGPT
                         ? NANOGPT_CONFORMANCE_DEPOSIT_ADDRESS
@@ -1407,11 +1497,14 @@ const createRequest = (siteType: AccountSiteType) => {
                           ? "404"
                           : siteType === SITE_TYPES.ROUTERPARK
                             ? ROUTERPARK_CONFORMANCE_USER_ID
-                            : "user-1",
+                            : siteType === SITE_TYPES.GPTGOD
+                              ? "66348"
+                              : "user-1",
       accessToken:
         siteType === SITE_TYPES.TEAMO_ROUTER
           ? "sk-teamo-account-token"
           : "account-token",
+      ...(siteType === SITE_TYPES.WEIWAN ? { cookie: "session=test" } : {}),
     },
     checkIn: buildCheckInConfig(),
     includeTodayCashflow: true,
@@ -1701,6 +1794,22 @@ describe("AccountData availability producer conformance", () => {
     "classifies both registered producer paths for %s",
     async (siteType) => {
       const capabilities = getSiteTypeCapabilities(siteType)
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Nofxone) {
+        installCookieTransport(
+          "__Secure-better-auth.session_token",
+          "nofxone.com",
+        )
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.GptGod) {
+        const boundary = installCookieTransport("EGG_SESS", "gptgod.online")
+        boundary.cookies.mockResolvedValue([
+          {
+            ...(await browser.cookies.getAll({}))[0]!,
+            domain: "gptgod.online",
+            name: "EGG_SESS",
+          },
+        ])
+      }
       if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Pmplan) {
         installCookieTransport("pmplan_session", "plan.pmcat.top")
       }
@@ -1739,6 +1848,9 @@ describe("AccountData availability producer conformance", () => {
       }
       if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.RouterPark) {
         installCookieTransport(ROUTERPARK_SESSION_COOKIE_NAME, "routerpark.com")
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Weiwan) {
+        installCookieTransport("storefront_qiyu_customer", "weiwan.me")
       }
       if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Dahl) {
         const boundary = installCookieTransport()

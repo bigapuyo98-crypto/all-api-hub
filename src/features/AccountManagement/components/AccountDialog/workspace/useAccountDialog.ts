@@ -50,7 +50,6 @@ import { isAccessTokenRecoveryError } from "~/services/accounts/utils/autoDetect
 import { supportsNewApiTokenSetup } from "~/services/apiService/newApiFamily/accessTokens/validation"
 import { parseNovitaCredentials } from "~/services/apiService/novita/constants"
 import { inspectAccountCheckIn } from "~/services/checkin/autoCheckin/discovery/inspection"
-import { getAutoCheckinCandidateMethodIds } from "~/services/checkin/autoCheckin/providers/registry"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_RESULTS,
@@ -279,6 +278,15 @@ export function useAccountDialog({
     },
     [updateDraft],
   )
+  const setGptGodBackupKey = useCallback(
+    (value: string) =>
+      updateDraft((prev) => ({
+        ...prev,
+        gptGodBackupKey: value,
+        gptGodBackupKeyChanged: true,
+      })),
+    [updateDraft],
+  )
   const currentTab = useAccountCurrentTab({
     mode,
     accountId: account?.id,
@@ -355,9 +363,9 @@ export function useAccountDialog({
     (value: CheckInConfig) => {
       checkInSelectionChangedRef.current = true
       setCheckIn(value)
-      const candidateMethodIds = getAutoCheckinCandidateMethodIds(siteType, url)
       const inspection = inspectAccountCheckIn({
         config: value,
+        authType,
         siteUrl: url,
         siteType,
       })
@@ -366,7 +374,7 @@ export function useAccountDialog({
       ).complete(PRODUCT_ANALYTICS_RESULTS.Success, {
         insights: {
           checkInDiscoveryDecision: inspection.decision.outcome,
-          checkInCandidateCount: candidateMethodIds.length,
+          checkInCandidateCount: inspection.choices.length,
           checkInSelectionSource: value.selection.mode,
           checkInRecoveryAction:
             value.selection.mode === CHECK_IN_SELECTION_MODES.Manual
@@ -375,7 +383,7 @@ export function useAccountDialog({
         },
       })
     },
-    [setCheckIn, siteType, url],
+    [authType, setCheckIn, siteType, url],
   )
   const {
     setDialogUrl,
@@ -506,6 +514,16 @@ export function useAccountDialog({
     url,
   ])
 
+  const handleClearUrl = (applyAuthDefault = true) => {
+    setDialogUrl("")
+    if (mode === DIALOG_MODES.ADD) {
+      resetSiteName()
+      if (applyAuthDefault) {
+        applyAuthDefaultForUrl("")
+      }
+    }
+  }
+
   const handleUrlChange = (
     newUrl: string,
     options: { applyAuthDefault?: boolean } = {},
@@ -524,10 +542,7 @@ export function useAccountDialog({
         setDialogUrl(newUrl)
       }
     } else {
-      setDialogUrl("")
-      if (mode === DIALOG_MODES.ADD) {
-        resetSiteName()
-      }
+      handleClearUrl(shouldApplyAuthDefault)
     }
   }
 
@@ -536,13 +551,6 @@ export function useAccountDialog({
       handleUrlChange(currentTabUrl)
       const candidate = claimCurrentTab()
       if (candidate.siteName.trim()) setAutomaticSiteName(candidate.siteName)
-    }
-  }
-
-  const handleClearUrl = () => {
-    setDialogUrl("")
-    if (mode === DIALOG_MODES.ADD) {
-      resetSiteName()
     }
   }
 
@@ -720,6 +728,7 @@ export function useAccountDialog({
     ? siteType
     : SITE_TYPES.UNKNOWN
   const validationIssues = getAccountFormIssues({
+    url,
     loginChange: draft.loginChanged ? draft.login : undefined,
     loginMethods:
       draft.loginChanged && draft.login
@@ -957,6 +966,7 @@ export function useAccountDialog({
       setSub2apiRefreshToken,
       setSub2apiTokenExpiresAt,
       setAimlApiKey,
+      setGptGodBackupKey,
     },
     handlers: {
       handleVerifyNovitaCredential,

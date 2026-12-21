@@ -22,6 +22,7 @@ import {
   readCheckinAwards,
   selectCurrentCheckinAwardsResult,
 } from "~/services/checkin/autoCheckin/awards"
+import { AuthTypeEnum } from "~/types/auth"
 import { CHECKIN_RESULT_STATUS } from "~/types/autoCheckin"
 import type { CheckInMethodId, CheckInMethodStatus } from "~/types/checkIn"
 import {
@@ -257,6 +258,24 @@ describe("check-in award presentation facts", () => {
       expect(select(preserved, {}, localNow)).toBe(preserved)
     }
   })
+
+  it.each(["automatic", "manual"] as const)(
+    "Luna 从令牌切换为 Cookie 后排除旧奖励并接受本站回执（%s）",
+    (mode) => {
+      const account = {
+        siteType: SITE_TYPES.SUB2API,
+        baseUrl: "https://luna-ai.shop",
+        authType: AuthTypeEnum.AccessToken,
+        checkIn: mode === "manual" ? withStatus(gogogo) : buildCheckInConfig(),
+      }
+      const old = { ...receipt(localNow, gogogo), siteDay: "2026-12-20" }
+      expect(select(old, account, localNow)).toBe(old)
+      const browser = { ...account, authType: AuthTypeEnum.Cookie }
+      expect(select(old, browser, localNow)).toBeUndefined()
+      const luna = receipt(localNow, AUTO_CHECKIN_METHOD_IDS.LunaAiDailyCheckIn)
+      expect(select(luna, browser, localNow)).toBe(luna)
+    },
+  )
 
   it("排除方法已切换、站点不匹配或已探明不支持的记录", () => {
     const result = receipt(reset, chatflows)

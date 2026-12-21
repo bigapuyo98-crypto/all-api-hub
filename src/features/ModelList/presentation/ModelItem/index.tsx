@@ -14,7 +14,10 @@ import type {
   ModelManagementItemSource,
   ModelManagementSourceCapabilities,
 } from "~/features/ModelList/catalog/modelManagementSources"
-import { MODEL_MANAGEMENT_SOURCE_KINDS } from "~/features/ModelList/catalog/modelManagementSources"
+import {
+  MODEL_LIST_GROUP_SEMANTICS,
+  MODEL_MANAGEMENT_SOURCE_KINDS,
+} from "~/features/ModelList/catalog/modelManagementSources"
 import { ModelSourceUrlActions } from "~/features/ModelList/catalog/ModelSourceUrlActions"
 import { formatModelListSourceLabel } from "~/features/ModelList/catalog/sourceLabels"
 import { AccountModelGroupSelect } from "~/features/ModelList/groups/AccountModelGroupSelect"
@@ -59,6 +62,7 @@ import type { ModelListSourceIdentity } from "~/services/modelCatalog/sourceIden
 import { MODEL_LIST_SOURCE_IDENTITY_KINDS } from "~/services/modelCatalog/sourceIdentity"
 import type { ModelPricing } from "~/services/modelList/pricingModel"
 import { MODEL_OFFER_SCOPE_KINDS as OFFER_SCOPE } from "~/services/modelPricing/pricingConstants"
+import { hasNativeRequestPrice } from "~/services/models/modelDisplayFacts"
 import type {
   ModelMetadata,
   ResolvedModelVendor,
@@ -73,8 +77,12 @@ import {
 import type { ApiVerificationHistorySummary } from "~/services/verification/verificationResultHistory"
 import { isProdBuild } from "~/utils/core/environment"
 import { createLogger } from "~/utils/core/logger"
+import { tryParseUrl } from "~/utils/core/urlParsing"
 
+import { ModelExternalLink } from "../ModelCardActions"
 import { projectModelCard } from "../modelCardProjection"
+import { usePricePreview } from "../PricePreview"
+import { ModelPublishedPricing } from "./ModelPublishedPricing"
 
 const logger = createLogger("ModelItem")
 const disclosureAnalyticsAction = {
@@ -214,6 +222,7 @@ export default function ModelItem(props: ModelItemProps) {
 }
 
 const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
+  const clock = usePricePreview()
   const {
     current,
     providerGroup,
@@ -232,6 +241,8 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
       isAvailableForUser,
     },
   } = projectModelCard(props, {
+    previewAt: clock?.at,
+    previewing: clock?.preview,
     showEndpointTypes: props.showEndpointTypes,
     displayCapabilities: props.displayCapabilities,
     isSelectedAccountRow: props.isSelectedAccountRow,
@@ -324,13 +335,23 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
   const isProviderCatalogSource =
     sourceIdentity?.kind === MODEL_LIST_SOURCE_IDENTITY_KINDS.PROVIDER_CATALOG
 
+  const catalogUrl = isProviderCatalogSource
+    ? tryParseUrl(sourceIdentity.catalogUrl)
+    : null
+  const publicCatalogUrl =
+    catalogUrl?.protocol === "https:" || catalogUrl?.protocol === "http:"
+      ? catalogUrl.href
+      : undefined
+
   const sourceLabel = formatModelListSourceLabel(
     source,
     {
       formatProfileLabel: ({ name, host }) =>
         t("sourceLabels.profileBadge", { name, host }),
       formatProviderCatalogLabel: ({ providerName }) =>
-        t("sourceLabels.providerCatalogBadge", { provider: providerName }),
+        publicCatalogUrl
+          ? t("sourceLabels.publicCatalogBadge", { provider: providerName })
+          : t("sourceLabels.providerCatalogBadge", { provider: providerName }),
       formatPersonalizedCatalogLabel: ({ accountName }) =>
         t("sourceLabels.personalizedCatalogBadge", { account: accountName }),
     },
@@ -344,6 +365,9 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
       : undefined
 
   const effectiveCapabilities = source.capabilities
+  const hasAccountActions =
+    source.groupSemantics !== MODEL_LIST_GROUP_SEMANTICS.PUBLISHED_CATALOG ||
+    (isProviderCatalogSource && sourceIdentity.hasSelectedAccount === true)
   // Switchable routes place fallback guidance beside the route list.
   // Single routes keep it in the header.
   const usesRouteQuoteLayout =
@@ -375,6 +399,7 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
         currentGroup: currentQuoteGroup,
         currentOffer: effectiveOffer,
         currentPrice: routePrice,
+        preview: sections.preview,
         onSelect: canSelect ? props.onModelGroupChange : undefined,
         onReset: canReset
           ? () => props.onModelGroupChange?.(undefined)
@@ -498,6 +523,26 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
           : undefined
       }
     />
+  ) : publicCatalogUrl ? (
+    <>
+      <Badge
+        asChild
+        variant="outline"
+        size="default"
+        className="max-w-full min-w-0"
+      >
+        <ModelExternalLink
+          href={publicCatalogUrl}
+          target="_blank"
+          rel="noreferrer noopener"
+        >
+          <span className="min-w-0 truncate">{compactSourceLabel}</span>
+        </ModelExternalLink>
+      </Badge>
+      {sourceIdentity.hasSelectedAccount && (
+        <ModelSourceUrlActions source={source} />
+      )}
+    </>
   ) : compactSourceLabel ? (
     <Badge
       variant="outline"
@@ -527,7 +572,11 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
       {groupControl}
     </div>
   )
-  const pricingContent = !routePrice && (
+  const showStandalonePricing =
+    !hasRouteSwitches && !(usesRouteQuoteLayout && sections.preview)
+  const inlineRequestPrice =
+    showStandalonePricing && hasNativeRequestPrice(model.presentation)
+  const pricingContent = (!routePrice || sections.preview) && (
     <div
       className={usesRouteQuoteLayout ? "model-header-pricing" : "empty:hidden"}
     >
@@ -536,6 +585,7 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
         usesCardDisclosure={canExpand || sections.missingCatalogPrice}
         model={model}
         calculatedPrice={calculatedPrice}
+        preview={sections.preview}
         publishedSchedule={sections.summarySchedule}
         unitRates={summary.unitRates}
         exchangeRate={exchangeRate}
@@ -566,7 +616,7 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
           sourceLabel={sourceLabel.label}
           model={model}
           calculatedPrice={calculatedPrice}
-          publishedSchedule={sections.baseSchedule ?? summary.schedule}
+          publishedSchedule={sections.baseSchedule ?? sections.remaining}
           calculationSchedule={sections.calculationSchedule}
           exchangeRate={exchangeRate}
           priceDisplay={priceDisplay}
@@ -577,6 +627,13 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
           onGroupClick={
             !fixed && isGroupSelectionInteractive ? onGroupClick : undefined
           }
+        />
+      )}
+      {model.presentation?.descriptionInDetails && (
+        <ModelItemDescription
+          model={model}
+          isAvailableForUser={isAvailableForUser}
+          full
         />
       )}
       <ModelPresentationDetails presentation={model.presentation} />
@@ -621,6 +678,7 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
               verificationSummary={verificationSummary}
               onOpenKeyDialog={
                 source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT &&
+                hasAccountActions &&
                 effectiveCapabilities.supportsTokenCompatibility &&
                 onOpenModelKeyDialog
                   ? () =>
@@ -632,6 +690,7 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
                   : undefined
               }
               onVerifyApi={
+                hasAccountActions &&
                 effectiveCapabilities.supportsCredentialVerification &&
                 onVerifyModel
                   ? () => {
@@ -656,6 +715,7 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
                   : undefined
               }
               onVerifyCliSupport={
+                hasAccountActions &&
                 effectiveCapabilities.supportsCliVerification &&
                 onVerifyCliSupport
                   ? () =>
@@ -703,11 +763,20 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
                 : groupDetails
             }
           />
-          <ModelItemDescription
-            model={model}
-            isAvailableForUser={isAvailableForUser}
-          />
-          <ModelPresentationSummary presentation={model.presentation} />
+          {!model.presentation?.descriptionInDetails && (
+            <ModelItemDescription
+              model={model}
+              isAvailableForUser={isAvailableForUser}
+            />
+          )}
+          {inlineRequestPrice ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-density-1">
+              <ModelPresentationSummary presentation={model.presentation} />
+              {pricingContent}
+            </div>
+          ) : (
+            <ModelPresentationSummary presentation={model.presentation} />
+          )}
           {providerGroup &&
             source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT &&
             onSaveProviderGroup && (
@@ -718,14 +787,37 @@ const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
               />
             )}
 
-          {!hasRouteSwitches && pricingContent}
+          {showStandalonePricing && !inlineRequestPrice && pricingContent}
           {groupQuoteProps && (
             <ModelGroupQuotes
               {...groupQuoteProps}
-              fallbackPricing={hasRouteSwitches && pricingContent}
+              fallbackPricing={
+                (hasRouteSwitches || !!sections.preview) && pricingContent
+              }
               part={QUOTE_PARTS.SUMMARY}
               expanded={isExpanded}
             />
+          )}
+          {sections.comparisonPreview && (
+            <div className="min-w-0 space-y-density-1 border-t border-border-subtle pt-density-2">
+              <p className="text-xs text-muted-foreground">
+                {t("scenario.publishedPrices")}
+              </p>
+              <ModelPublishedPricing
+                pricing={
+                  calculatedPrice.publishedPricing ?? {
+                    source: calculatedPrice.quote!.source,
+                    schedule: summary.schedule,
+                  }
+                }
+                schedule={sections.summarySchedule}
+                preview={sections.comparisonPreview}
+                priceDisplay={priceDisplay}
+                exchangeRate={exchangeRate}
+                isAvailableForUser={isAvailableForUser}
+                tiersDisplayedInDrawer
+              />
+            </div>
           )}
           {referenceQuoteContent}
         </div>

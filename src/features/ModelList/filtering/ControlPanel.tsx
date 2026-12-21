@@ -35,7 +35,6 @@ import { ProductAnalyticsScope } from "~/contexts/ProductAnalyticsScopeContext"
 import { hasOnlyUnpricedModels } from "~/features/ModelList/catalog/catalogModelCounts"
 import {
   MODEL_LIST_GROUP_SEMANTICS,
-  MODEL_MANAGEMENT_SOURCE_KINDS,
   supportsModelCurrencyPricing,
 } from "~/features/ModelList/catalog/modelManagementSources"
 import type { ControlPanelProps } from "~/features/ModelList/filtering/ControlPanel.types"
@@ -101,7 +100,8 @@ import {
  * @param props.showEndpointTypes Whether to show endpoint types.
  * @param props.setShowEndpointTypes Setter for endpoint type toggle.
  * @param props.totalModels Total models available.
- * @param props.missingPriceCount Number of displayed models without usable prices.
+ * @param props.missingPriceCount Models without prices usable for sorting and filtering.
+ * @param props.nativeOnlyPriceCount Subset with a displayed native per-call charge.
  * @param props.filteredModels Currently filtered model list.
  * @param props.getFilteredResultCount Optional estimator for pending filter state.
  * @param props.onBatchVerifyModels Optional handler for batch API verification.
@@ -150,6 +150,7 @@ export function ControlPanel({
   setShowEndpointTypes,
   totalModels,
   missingPriceCount = 0,
+  nativeOnlyPriceCount = 0,
   filteredModels,
   getFilteredResultCount,
   onJumpToResults,
@@ -157,9 +158,19 @@ export function ControlPanel({
   showInlinePriceComparisonAction = true,
 }: ControlPanelProps) {
   const { t } = useTranslation(["modelList", "ui", "settings"])
+  const unpricedCount = missingPriceCount - nativeOnlyPriceCount
   const hasNoPriceData = hasOnlyUnpricedModels(totalModels, missingPriceCount)
   const showCurrencyControls =
     !hasNoPriceData && supportsModelCurrencyPricing(sourceCapabilities)
+  const hasPublishedGroups =
+    selectedSource?.groupSemantics ===
+      MODEL_LIST_GROUP_SEMANTICS.PUBLISHED_CATALOG && availableGroups.length > 0
+  const groupFilterLabel = hasPublishedGroups
+    ? t("publishedGroupFilter.label")
+    : t("userGroup")
+  const groupFilterHint = hasPublishedGroups
+    ? t("publishedGroupFilter.hint")
+    : t("groupSelectionHint")
   const {
     isProfileSource,
     isAllAccountsSource,
@@ -214,9 +225,15 @@ export function ControlPanel({
           option.value === sortMode || !isModelListPriceSortMode(option.value),
       )
     : sortOptions
+  const canExpandGroups =
+    (isAllAccountsSource || hasPublishedGroups) &&
+    sourceCapabilities.supportsGroupFiltering
+  const expandGroupLabel = hasPublishedGroups
+    ? t("publishedGroupFilter.expand")
+    : t("expandAccountGroups")
 
   const resultCount = t(
-    expandGroups && isAllAccountsSource ? "showingGroupQuotes" : "showing",
+    expandGroups && canExpandGroups ? "showingGroupQuotes" : "showing",
     { count: filteredModels.length },
   )
 
@@ -256,12 +273,15 @@ export function ControlPanel({
 
               {supportsSortControls && (
                 <FormField label={t("sortBy")}>
-                  <SearchableSelect
-                    options={availableSortOptions}
-                    value={sortMode}
-                    onChange={handleSortModeChange}
-                    placeholder={t("sortBy")}
-                  />
+                  {({ id }) => (
+                    <SearchableSelect
+                      id={id}
+                      options={availableSortOptions}
+                      value={sortMode}
+                      onChange={handleSortModeChange}
+                      placeholder={t("sortBy")}
+                    />
+                  )}
                 </FormField>
               )}
 
@@ -270,12 +290,12 @@ export function ControlPanel({
                   <Cpu className="h-4 w-4" />
                   {t("totalModels", { count: totalModels })}
                 </span>
-                {missingPriceCount > 0 && (
+                {unpricedCount > 0 && (
                   <>
                     <span className="h-3 w-px bg-surface-strong dark:bg-secondary" />
                     <span className="text-muted-foreground dark:text-secondary-foreground">
                       {t("status.missingPriceCount", {
-                        count: missingPriceCount,
+                        count: unpricedCount,
                       })}
                     </span>
                   </>
@@ -351,15 +371,16 @@ export function ControlPanel({
                 </FormField>
               )}
 
-              {sourceCapabilities.supportsGroupFiltering &&
+              {(sourceCapabilities.supportsGroupFiltering ||
+                hasPublishedGroups) &&
                 !isAllAccountsSource && (
                   <div className="space-y-density-2">
                     <div className="flex items-center gap-x-1.5 gap-y-density-1-5">
-                      <Label>{t("userGroup")}</Label>
-                      <Tooltip content={t("groupSelectionHint")} anchorAsChild>
+                      <Label>{groupFilterLabel}</Label>
+                      <Tooltip content={groupFilterHint} anchorAsChild>
                         <button
                           type="button"
-                          aria-label={t("groupSelectionHint")}
+                          aria-label={groupFilterHint}
                           className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-faint-foreground transition-colors hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-none dark:text-muted-foreground dark:hover:text-secondary-foreground"
                         >
                           <HelpHintIcon
@@ -370,6 +391,9 @@ export function ControlPanel({
                       </Tooltip>
                     </div>
                     <CompactMultiSelect
+                      aria-label={
+                        hasPublishedGroups ? groupFilterLabel : undefined
+                      }
                       options={groupOptions}
                       selected={selectedGroups}
                       onChange={handleGroupSelectionChange}
@@ -467,24 +491,27 @@ export function ControlPanel({
             <fieldset className="max-w-full shrink-0">
               <legend className="sr-only">{t("displayOptions")}</legend>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-density-2 text-sm">
-                {selectedSource?.kind ===
-                  MODEL_MANAGEMENT_SOURCE_KINDS.ALL_ACCOUNTS &&
-                  sourceCapabilities.supportsGroupFiltering &&
-                  setExpandGroups && (
-                    <Tooltip content={t("expandAccountGroupsHint")}>
-                      <label className="flex cursor-pointer items-center space-x-2">
-                        <Switch
-                          checked={expandGroups}
-                          onChange={setExpandGroups}
-                          size="sm"
-                          aria-label={t("expandAccountGroups")}
-                        />
-                        <Label className="cursor-pointer">
-                          {t("expandAccountGroups")}
-                        </Label>
-                      </label>
-                    </Tooltip>
-                  )}
+                {canExpandGroups && setExpandGroups && (
+                  <Tooltip
+                    content={
+                      hasPublishedGroups
+                        ? groupFilterHint
+                        : t("expandAccountGroupsHint")
+                    }
+                  >
+                    <label className="flex cursor-pointer items-center space-x-2">
+                      <Switch
+                        checked={expandGroups}
+                        onChange={setExpandGroups}
+                        size="sm"
+                        aria-label={expandGroupLabel}
+                      />
+                      <Label className="cursor-pointer">
+                        {expandGroupLabel}
+                      </Label>
+                    </label>
+                  </Tooltip>
+                )}
                 {setShowUnavailableModels &&
                   selectedSource?.groupSemantics ===
                     MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY && (

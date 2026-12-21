@@ -480,6 +480,8 @@
       "actions": {
         "save": "Save key"
       },
+      "adminPermission": "Admin permission",
+      "adminPermissionHelp": "Allows this key to use management endpoints, matching the console's “Admin Permission” switch. Off by default; enable it only when this key needs those controls.",
       "aimlapi": {
         "allowedModels": "Allowed models",
         "allowedModelsHelp": "Search models by name or ID; leave empty to allow all models.",
@@ -692,6 +694,10 @@
         "weeklyTokens": "Weekly input-token limit",
         "zdr": "Zero Data Retention",
         "zdrPolicy": "Privacy routing"
+      },
+      "nofxone": {
+        "createUnavailable": "All API Hub can read NofxOne keys but cannot create them here. Open the NofxOne console to manage keys.",
+        "pointsQuota": "Points quota"
       },
       "novita": {
         "allEnabled": "All enabled models",

@@ -178,6 +178,7 @@ type ExpectedAccountSiteType =
   | typeof SITE_TYPES.DAHL
   | typeof SITE_TYPES.FOXCODE
   | typeof SITE_TYPES.XIAOEN
+  | typeof SITE_TYPES.WEIWAN
   | typeof SITE_TYPES.EMRANK
   | typeof SITE_TYPES.KRILL
   | typeof SITE_TYPES.DAYA
@@ -196,9 +197,11 @@ type ExpectedAccountSiteType =
   | typeof SITE_TYPES.NOVITA
   | typeof SITE_TYPES.NANOGPT
   | typeof SITE_TYPES.BANANAROUTER
+  | typeof SITE_TYPES.GPTGOD
   | typeof SITE_TYPES.TEAMO_ROUTER
   | typeof SITE_TYPES.REFABLE
   | typeof SITE_TYPES.MIDCODE
+  | typeof SITE_TYPES.NOFXONE
   | typeof SITE_TYPES.ROUTERPARK
   | typeof SITE_TYPES.UNKNOWN
 
@@ -613,6 +616,7 @@ describe("account site definition registry", () => {
       SITE_TYPES.DAHL,
       SITE_TYPES.FOXCODE,
       SITE_TYPES.XIAOEN,
+      SITE_TYPES.WEIWAN,
       SITE_TYPES.EMRANK,
       SITE_TYPES.KRILL,
       SITE_TYPES.DAYA,
@@ -634,7 +638,9 @@ describe("account site definition registry", () => {
       SITE_TYPES.TEAMO_ROUTER,
       SITE_TYPES.REFABLE,
       SITE_TYPES.MIDCODE,
+      SITE_TYPES.NOFXONE,
       SITE_TYPES.ROUTERPARK,
+      SITE_TYPES.GPTGOD,
       SITE_TYPES.UNKNOWN,
     ])
   })
@@ -1055,7 +1061,10 @@ describe("account site definition registry", () => {
       "mutated.example.invalid",
     )
     ;(sub2apiProfile!.auth!.allowedAuthTypes as AuthTypeEnum[]).push(
-      AuthTypeEnum.Cookie,
+      AuthTypeEnum.None,
+    )
+    ;(sub2apiProfile!.auth!.defaultAuthHostnames as string[]).push(
+      "mutated.example.invalid",
     )
     ;(sub2apiProfile!.identity!.storedUserIdentityFields as string[]).push(
       "mutated",
@@ -1071,6 +1080,10 @@ describe("account site definition registry", () => {
       getAccountSiteProductProfileOverride(SITE_TYPES.SUB2API)?.auth
         ?.allowedAuthTypes,
     ).toEqual([AuthTypeEnum.AccessToken])
+    expect(
+      getAccountSiteProductProfileOverride(SITE_TYPES.SUB2API)?.auth
+        ?.defaultAuthHostnames,
+    ).toEqual([])
     expect(
       getAccountSiteProductProfileOverride(SITE_TYPES.SUB2API)?.identity
         ?.storedUserIdentityFields,

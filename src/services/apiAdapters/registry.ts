@@ -33,6 +33,7 @@ import { dayaCapabilities } from "./daya"
 import { emRankCapabilities } from "./emrank"
 import { foxCodeCapabilities } from "./foxcode"
 import { freeModelCapabilities } from "./freemodel"
+import { gptGodCapabilities } from "./gptgod"
 import { grsaiCapabilities } from "./grsai"
 import { createKimiOpenPlatformCapabilities } from "./kimiOpenPlatform"
 import { krillCapabilities } from "./krill"
@@ -44,6 +45,7 @@ import { veloeraManagedSiteCapabilities } from "./managedSites/veloera"
 import { midcodeCapabilities } from "./midcode"
 import { nanoGptCapabilities } from "./nanogpt"
 import { createNewApiCapabilities } from "./newApi"
+import { nofxoneCapabilities } from "./nofxone"
 import { novitaCapabilities } from "./novita"
 import { openRouterCapabilities } from "./openrouter"
 import { pmApiCapabilities } from "./pmapi"
@@ -59,6 +61,7 @@ import { sub2ApiCapabilities } from "./sub2api"
 import { teamRouterCapabilities } from "./teamorouter"
 import { vercelAiGatewayCapabilities } from "./vercelAiGateway"
 import { voApiV2Capabilities } from "./voapiV2"
+import { weiwanCapabilities } from "./weiwan"
 import { xiaoenCapabilities } from "./xiaoen"
 
 const managedSitesBySiteType = {
@@ -111,6 +114,7 @@ const accountCapabilityFactories = {
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Dahl]: () => dahlCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.FoxCode]: () => foxCodeCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Xiaoen]: () => xiaoenCapabilities,
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Weiwan]: () => weiwanCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Krill]: () => krillCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Daya]: () => dayaCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Pmapi]: () => pmApiCapabilities,
@@ -125,9 +129,11 @@ const accountCapabilityFactories = {
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Bananarouter]: () => bananaRouterCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.TeamRouter]: () => teamRouterCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Midcode]: () => midcodeCapabilities,
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Nofxone]: () => nofxoneCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.KimiOpenPlatform]: (siteType) =>
     createKimiOpenPlatformCapabilities(siteType as AccountSiteType),
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Grsai]: () => grsaiCapabilities,
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.GptGod]: () => gptGodCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Emrank]: () => emRankCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.RouterPark]: () => routerParkCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.VercelAiGateway]: () =>

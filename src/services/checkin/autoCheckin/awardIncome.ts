@@ -27,7 +27,12 @@ export type AwardIncomeAccount = Pick<DisplaySiteData, "id"> &
   Partial<
     Pick<
       DisplaySiteData,
-      "siteType" | "baseUrl" | "userId" | "checkIn" | "latestCheckInAwardResult"
+      | "siteType"
+      | "baseUrl"
+      | "authType"
+      | "userId"
+      | "checkIn"
+      | "latestCheckInAwardResult"
     >
   >
 

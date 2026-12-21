@@ -10,6 +10,8 @@
 - Render summary rates with [PriceRateView](../../src/features/ModelList/presentation/ModelItem/ModelItemPicingView.tsx). Use small labels, an 8px gap and medium small tabular amounts. Separate rates by 24px horizontally and density-2 vertically. Keep any secondary amount below the amount in muted XS. Route metadata and switching controls can sit alongside the shared summary.
 - Use [modelQuoteRow, ModelRateGrid and ModelRate](../../src/features/ModelList/presentation/ModelItem/ModelQuoteLayout.tsx) for expanded offers and schedule rows. Starting at **34rem of container width**, reserve 11rem for the group, route with description, or condition, followed by a 16px gap. On smaller cards place this label above the rates. Use density-2 vertical padding and row gaps.
 - Use 12px column gaps and density-2 row gaps between rates. Fit tracks from 6.5rem in the remaining rate area. For six meters, use two columns from 13.75rem, three from 21rem and six from 42.75rem. This avoids a lone sixth cell and keeps the column count stable across 719–720px. Keep equal meter sequences aligned across group and base rows, including wrapped rows. A single rate can share a line with its label. Multiple rates place amounts under their labels. Use XS, muted labels and tabular numbers. Keep absent values distinct from zero.
+- [Conditional price summaries](../../src/features/ModelList/presentation/priceSchedule.ts) compare two or three compatible tiers with up to six shared meters. Keep explicit zero, missing rates and free allowances distinct. A timed override for short input leaves independent long-input rates visible. The selected scope's disclosure retains the unshown rules, source and calculation. Alternative scopes keep their full conditions.
+- [Preview time](../../src/features/ModelList/presentation/PricePreview.tsx) belongs to the rendered list. Each card reads the same instant in its schedule's time zone. A shared zone sets the toolbar clock, and a mixed list uses the device zone. Previewing may update a route's displayed input-rate comparison. It never selects an offer, changes account actions, applies a comparison scenario or updates ranking. Preserve the actual quote when displaying a separate preview in comparison mode.
 - Legacy token details reuse the meter grid without a group gutter. A scalar comparison result has no meter columns. The compact tier comparison retains its table semantics and shared column headers.
 
 ## Expanded sections
@@ -30,7 +32,7 @@ Start with the balance display preference, including the legacy currency setting
 
 ## Local group and route selection
 
-The filtered offer list determines the disclosure count. Switchable groups use compact chips with their multiplier and relative price. Routes keep their ledger. Show up to four options, keeping the current one in view. The inline control reveals or collapses the rest independently of the card disclosure. Omit the lowest marker in a partial preview. Retain the searchable selector and any account filter actions.
+The filtered offer list determines the disclosure count. Switchable groups use compact chips with their multiplier and relative price. Routes keep their ledger. Show up to four options, keeping the current one in view. The inline control reveals or collapses the rest independently of the card disclosure. Omit the lowest marker when the route list is truncated or a timed route has no price at the selected time. If some routes have only a subset of the token meters, label the minimum as applying to complete rates only. Keep valid meter deltas visible. Retain the searchable selector and any account filter actions.
 
 Both use a numbered comparison section with the current selection and reset action. Candidate groups retain an explicit availability warning when selected. Bound rates and reference offers are read-only. A provider preference keeps its separate save workflow. Keep one divider between sections and align base rates with the offers. Published conditions for an alternative can be inspected without changing selection. The current calculation retains its own adjusted rates.
 
@@ -107,7 +109,7 @@ For a focused check, run `pnpm e2e e2e/modelCardPreview.spec.ts e2e/modelCardAcc
 
 ### Coverage by primary site
 
-The [registry check](../../tests/features/DevPanel/modelCardScenarios.test.ts) compares the union of account and management identifiers with the primary assignments and checks every applicable account source against the actual replay results. The 54 identifiers include 46 with a model source (38 direct, six provider catalogs and two runtime-key catalogs), one without a source and seven management-only types. The 62 packets produce 75 cards. A packet can return several models, or none. Shapes organize the samples. They never select a layout.
+The [registry check](../../tests/features/DevPanel/modelCardScenarios.test.ts) compares the union of account and management identifiers with the primary assignments and checks every applicable account source against the actual replay results. The 58 identifiers include 49 with a model source (40 direct, seven provider catalogs and two runtime-key catalogs), two without a source (VoAPI v2 and NofxOne) and seven management-only types. The 65 packets produce 79 cards. A packet can return several models, or none. Shapes organize the samples. They never select a layout.
 
 | Shape | Sites | Packets | Cards | Distinguishing cases |
 | --- | ---: | ---: | ---: | --- |
@@ -116,11 +118,11 @@ The [registry check](../../tests/features/DevPanel/modelCardScenarios.test.ts) c
 | 03 Group access | 2 | 5 | 7 | PM-API candidates, unknown, empty and unpriced groups. Cubence flat, scheduled and tiered prices |
 | 04 Mixed routes | 3 | 4 | 7 | Automatic, pinned and restored offers, missing multipliers, endpoint overrides and conditional units |
 | 05 Bindings and preferences | 3 | 7 | 9 | Key-bound rates, image sizes, missing groups, runtime IDs, routing context and simulated saves |
-| 06 Catalog details | 6 | 9 | 12 | Public, personalized and fallback catalogs, specifications, cache lifetimes, regional currency and incomplete rates |
-| 07 Unit and mixed pricing | 4 | 4 | 7 | Daya discounted text and image placeholder, Refable conditional call price, PM-Plan eligibility and channel minima, Grsai credits and variable cost |
+| 06 Catalog details | 7 | 10 | 13 | GPT-GOD group credits, public, personalized and fallback catalogs, specifications, cache lifetimes, regional currency and incomplete rates |
+| 07 Unit and mixed pricing | 6 | 6 | 10 | Daya discounted text and image placeholder, Refable conditional call price, PM-Plan eligibility and channel minima, Grsai credits and variable cost |
 | 08 Meters and references | 5 | 6 | 6 | Promotion windows, missing inputs, unpriced extras and independent official, VIP and text references |
 | 09 Native quota | 3 | 3 | 4 | Token consumption, real zero output, adjustments, label-only and unpriced rows |
-| 10 IDs and unavailable sources | 11 | 4 | 3 | Runtime IDs, disabled pricing, empty discovery, one unsupported account type and seven management-only types |
+| 10 IDs and unavailable sources | 12 | 4 | 3 | Runtime IDs, disabled pricing, empty discovery, VoAPI v2 and NofxOne without model sources, and seven management-only types |
 
 Cross-cutting cases stay with their site. Sub2API belongs to Direct because its primary source is the [account model plaza](../../e2e/sub2ApiModelPlaza.spec.ts). Its shape 05 packets exercise the key fallback, including ID-only discovery. New API covers time windows under 01 and PM-Plan combines eligibility and estimates under 07. Filtering by site keeps all its packets, even when several use the same model ID. Mixed mode counts each packet once. The [RelayFor workflow](../../e2e/relayForAccountParity.spec.ts) checks the account request and catalog refresh. [Common flows](../../e2e/modelListCommonFlows.spec.ts) cover API credentials, source switching and comparison.
 

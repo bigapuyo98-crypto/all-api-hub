@@ -1138,6 +1138,37 @@ describe("AccountDialog AccountForm", () => {
     },
   )
 
+  it("Luna 新增账号切换为 Cookie 后隐藏密码会话入口，切回令牌后恢复", async () => {
+    const props = createProps()
+    props.mode = "add"
+    props.siteUrl = "https://luna-ai.shop"
+    props.onAcquireSub2apiSession = vi.fn()
+    props.draft = {
+      ...props.draft,
+      siteType: SITE_TYPES.SUB2API,
+      authType: AuthTypeEnum.AccessToken,
+      userId: "",
+      sub2apiUseRefreshToken: true,
+      login: {
+        methodId: "password",
+        credentials: { username: "member@example.com", password: "example" },
+      },
+    }
+    const { rerender } = render(<AccountForm {...withSitePolicy(props)} />)
+    const login = ACCOUNT_MANAGEMENT_TEST_IDS.sub2apiLoginSectionAcquireButton
+    expect(await screen.findByTestId(login)).toBeVisible()
+    props.draft = { ...props.draft, authType: AuthTypeEnum.Cookie }
+    rerender(<AccountForm {...withSitePolicy(props)} />)
+    expect(screen.queryByTestId(login)).toBeNull()
+    expect(
+      screen.queryByText("accountDialog:form.session.sub2api.manualImport"),
+    ).toBeNull()
+    props.draft = { ...props.draft, authType: AuthTypeEnum.AccessToken }
+    rerender(<AccountForm {...withSitePolicy(props)} />)
+    expect(await screen.findByTestId(login)).toBeVisible()
+    expect(props.onAcquireSub2apiSession).not.toHaveBeenCalled()
+  })
+
   it("guides a new Sub2API user to set up login without asking for a user ID", async () => {
     const props = createProps()
     props.mode = "add"

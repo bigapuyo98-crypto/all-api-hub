@@ -26,6 +26,8 @@
 | ModelFlare    | 基于 New API 衍生的高性能 AI 模型中转平台。 | — |
 | v-api         | 基于 one-api 二开的功能强大的中转平台。                                                                                                                                                                                                                                                                                                                                                                   | 暂无                                                                                                                                                             |
 | Qulink | 采用 New API 兼容账号体系的积分制模型中转平台。 | — |
+| Weiwan | 按模型调用次数收取点数的 AI 中转平台，Mujian 和 Manliao 也采用这一架构。 | — |
+| Luna AI | 基于 Sub2API 的 AI 模型中转平台，提供模型广场和积分系统。 | — |
 
 ### 独立平台与商业中转服务
 
@@ -63,6 +65,8 @@
 | Refable AI | 托管式 AI 模型中转平台，提供多协议兼容接口、账号余额与原生密钥管理。 | — |
 | MidCode | 独立 AI API 聚合网关，提供多协议模型接口、积分计费、分组路由与密钥管理。 | [主站](https://midcode.cc/) |
 | Router Park | 提供 AI 模型接口和开发者论坛的独立中转平台。 | [官网](https://routerpark.com/) |
+| GPT-GOD | 提供多模型对话和 OpenAI、Anthropic 兼容 API 的独立平台。 | [官网](https://gptgod.online/) |
+| NofxOne | 提供按积分计费的 AI 模型 API 和开发者接入工具。 | [官网](https://nofxone.com/) |
 
 ## ❤️ 推荐赞助站点
 

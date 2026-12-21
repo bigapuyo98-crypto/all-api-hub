@@ -159,7 +159,7 @@ export function readCheckinAwards(
 }
 
 type AwardAccount = Partial<
-  Pick<DisplaySiteData, "checkIn" | "siteType" | "baseUrl">
+  Pick<DisplaySiteData, "checkIn" | "siteType" | "baseUrl" | "authType">
 >
 
 /** 单条损坏的历史记录不影响其他账号展示。 */
@@ -176,7 +176,7 @@ export function safeReadCheckinAwards(
 /** 停用或暂未选择方法不抹去奖励，已知归属冲突才排除。 */
 function ownsMethod(
   methodId: CheckInMethodId,
-  { checkIn, siteType, baseUrl }: AwardAccount,
+  { checkIn, siteType, baseUrl, authType }: AwardAccount,
 ) {
   const knowledge = checkIn?.methodKnowledge.methods[methodId]
   if (
@@ -185,13 +185,18 @@ function ownsMethod(
   )
     return false
   if (!siteType) return true
-  if (!getAutoCheckinCandidateMethodIds(siteType, baseUrl).includes(methodId))
+  if (
+    !getAutoCheckinCandidateMethodIds(siteType, baseUrl, authType).includes(
+      methodId,
+    )
+  )
     return false
   if (!checkIn) return true
   const selected = resolveSelectedCheckInMethod({
     config: checkIn,
     siteType,
     siteUrl: baseUrl,
+    authType,
   })
   return selected === null || selected === methodId
 }

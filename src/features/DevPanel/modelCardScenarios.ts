@@ -49,6 +49,7 @@ export const modelCardShapes = {
     sites: [
       SITE_TYPES.OPENROUTER,
       SITE_TYPES.NANOGPT,
+      SITE_TYPES.GPTGOD,
       SITE_TYPES.KIMI,
       SITE_TYPES.KIMI_GLOBAL,
       SITE_TYPES.REQUESTY,
@@ -62,6 +63,7 @@ export const modelCardShapes = {
       SITE_TYPES.REFABLE,
       SITE_TYPES.PMPLAN,
       SITE_TYPES.QULINK,
+      SITE_TYPES.WEIWAN,
       SITE_TYPES.GRSAI,
     ],
   },
@@ -86,6 +88,7 @@ export const modelCardShapes = {
       SITE_TYPES.FREEMODEL,
       SITE_TYPES.ROUTERPARK,
       SITE_TYPES.VO_API_V2,
+      SITE_TYPES.NOFXONE,
       SITE_TYPES.CLI_PROXY_API,
       SITE_TYPES.OCTOPUS,
       SITE_TYPES.AXON_HUB,
@@ -334,6 +337,11 @@ export const modelCardFixtures = {
     "Pricing disabled",
     "Public",
   ),
+  weiwan: protocol(
+    SITE_TYPES.WEIWAN,
+    "Weiwan",
+    "Storefront tickets and CNY per call",
+  ),
   dahl: protocol(SITE_TYPES.DAHL, "Dahl", "1:1 Token usage", "Public"),
   emrank: protocol(
     SITE_TYPES.EMRANK,
@@ -361,6 +369,12 @@ export const modelCardFixtures = {
     SITE_TYPES.OPENROUTER,
     "OpenRouter",
     "Personalized request",
+    "Public",
+  ),
+  gptgod: protocol(
+    SITE_TYPES.GPTGOD,
+    "GPT-GOD",
+    "Group credit rates",
     "Public",
   ),
   nano: protocol(

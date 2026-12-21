@@ -1,5 +1,6 @@
 import { SITE_TYPES } from "~/constants/siteType"
 import type { auditPackets } from "~/features/DevPanel/auditPackets"
+import { gptGodCatalogPacket } from "~/features/DevPanel/modelCardCatalogResponses"
 import { replayAIHubMixCatalog } from "~/features/DevPanel/modelCardLoaders"
 import {
   aiHubMixResponses,
@@ -16,6 +17,7 @@ import { createDahlSnapshot } from "~/services/apiAdapters/dahl/modelPricing"
 import { buildDayaCatalog } from "~/services/apiAdapters/daya/modelCatalog"
 import { createEmRankSnapshot } from "~/services/apiAdapters/emrank/modelCatalog"
 import { buildFoxCodeCatalog } from "~/services/apiAdapters/foxcode/modelCatalog"
+import { createGptGodCatalog } from "~/services/apiAdapters/gptgod/modelCatalog"
 import { buildGrsaiPricingResponse } from "~/services/apiAdapters/grsai/catalogMapping"
 import { createKimiPublicCatalog } from "~/services/apiAdapters/kimiOpenPlatform/providerModelCatalog"
 import { createKrillCatalogSnapshot } from "~/services/apiAdapters/krill/modelCatalog"
@@ -45,6 +47,7 @@ import { applySub2ApiPriceEstimates } from "~/services/apiAdapters/sub2api/model
 import { resolveSub2ApiKeyGroupForPriceEstimation } from "~/services/apiAdapters/sub2api/models/dashboardEstimates"
 import { createSub2ApiPlazaCatalog } from "~/services/apiAdapters/sub2api/models/plazaCatalog"
 import { createTeamorouterCatalogSnapshot } from "~/services/apiAdapters/teamorouter/modelCatalog"
+import { createWeiwanCatalog } from "~/services/apiAdapters/weiwan/modelPricing"
 import { parseXiaoenPricing } from "~/services/apiAdapters/xiaoen/modelCatalog"
 import { AIMLAPI_CATALOG_PRICING_URL } from "~/services/apiService/aimlapi/constants"
 import { parseAimlApiModelCatalog } from "~/services/apiService/aimlapi/models"
@@ -317,6 +320,7 @@ export const projections: {
       parseKimiPricingDoc(p.markdown),
       KIMI_OPEN_PLATFORM_DEPLOYMENTS.global,
     ),
+  gptgod: (p) => createGptGodCatalog(gptGodCatalogPacket(p.public)),
   nano: (p) => createNanoGptCatalog(parseNanoGptCatalog(p.public)),
   requesty: (p) => createRequestyCatalog(parseRequestyCatalog(p.public)),
   novita: (p) =>
@@ -357,6 +361,7 @@ export const projections: {
     createTeamorouterCatalogSnapshot(parseTeamorouterPriceTable(p.public)),
   emrank: (p) =>
     createEmRankSnapshot(parseEmRankModels(p.catalog), "https://emrank.tech"),
+  weiwan: (p) => createWeiwanCatalog(p.pricing, "https://mujian.online/"),
   dahl: (p) => createDahlSnapshot(parseDahlModels(p.catalog)),
   xiaoen: (p) => parseXiaoenPricing(p.pricing, base),
 }

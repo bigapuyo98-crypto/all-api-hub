@@ -41,7 +41,7 @@ import {
   type AccountWriteGuard,
 } from "~/services/core/accountWriteGuard"
 import { userPreferences } from "~/services/preferences/userPreferences"
-import { SiteHealthStatus, type SiteAccount } from "~/types"
+import { AuthTypeEnum, SiteHealthStatus, type SiteAccount } from "~/types"
 import type { AccountSaveResponse } from "~/types/serviceResponse"
 import type { DeepPartial } from "~/types/utils"
 import { t } from "~/utils/i18n/core"
@@ -98,6 +98,7 @@ export async function validateAndUpdateAccount(
     sub2apiAuth,
     aimlApiAuth,
     normalizedSiteType,
+    browserOwnedCookieSession,
     sessionCookieHeader,
   } = normalizeAccountSaveInput(request)
   const { accountId, options = {} } = request
@@ -105,6 +106,7 @@ export async function validateAndUpdateAccount(
   // 表单验证
   if (
     !isValidAccount({
+      url,
       loginChange: request.loginChange,
       loginMethods: request.loginChange
         ? getAccountLoginMethods({
@@ -141,6 +143,10 @@ export async function validateAndUpdateAccount(
 
   const persistence =
     getSiteTypeCapabilities(normalizedSiteType).account?.persistence
+  const backupKey =
+    persistence?.validateBackupManagementKey && authType === AuthTypeEnum.Cookie
+      ? request.gptGodBackupKey?.trim()
+      : undefined
   let existingAccount: SiteAccount | undefined
   if (persistence || accountId) {
     try {
@@ -222,11 +228,18 @@ export async function validateAndUpdateAccount(
     ReturnType<typeof prepareAccountPersistenceIdentity>
   >
   try {
+    if (backupKey)
+      await persistence?.validateBackupManagementKey?.({
+        baseUrl: url.trim(),
+        userId,
+        key: backupKey,
+      })
     preparedIdentity = await prepareAccountPersistenceIdentity({
       baseUrl: url.trim(),
       siteType: normalizedSiteType,
       accessToken,
       userId,
+      browserOwnedCookieSession,
       ...(aimlApiAuth ? { aimlApiKey: aimlApiAuth.apiKey } : {}),
       existingAccount,
     })
@@ -264,7 +277,13 @@ export async function validateAndUpdateAccount(
     kimiOpenPlatformAuth: options.kimiOpenPlatformAuth,
     accountIdentity: preparedIdentity.id,
   })
-  const { fields, requestAccountIdentity, requestBaseUrl } = persistenceContext
+  const { requestAccountIdentity, requestBaseUrl } = persistenceContext
+  const fields = {
+    ...persistenceContext.fields,
+    ...(backupKey !== undefined
+      ? { gptGodBackupKey: backupKey || undefined }
+      : {}),
+  }
 
   if (options.deferDataRefresh === true) {
     const updateData = {

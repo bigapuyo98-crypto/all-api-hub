@@ -284,6 +284,7 @@
         "desc": "Refreshing the account only checks today's check-in status. It does not perform check-in.",
         "disabled": "This site has not enabled check-in, so automatic check-in is paused.",
         "label": "No confirmed built-in check-in method",
+        "manualOnly": "Open the site’s task page from the account list to check in manually.",
         "pending": "A candidate check-in method is available. Re-detect to confirm whether this deployment supports it.",
         "unavailable": "Today's check-in status is temporarily unavailable. The selected method and automatic check-in setting are preserved; retry or sign in again if needed.",
         "unknown": "The check-in method could not be confirmed yet. Re-detect it, or enter the Check-in API path below if the site changed that endpoint.",
@@ -341,6 +342,13 @@
         "failed": "Couldn't create a key automatically. Create one on the API Keys page and paste it here.",
         "label": "Create a manage key for me",
         "unconfirmed": "The key may have been created but couldn't be read back. Check the API Keys page before creating another."
+      },
+      "gptgod": {
+        "backupKeyHelp": "Enable Management permission on the key, then paste it here. It can read your balance and invite link if the browser session expires. Clear this field to unlink it.",
+        "backupKeyInUse": "Balance updated using your backup key. Sign in to GPT-GOD to use check-in and key management.",
+        "backupKeyInvalid": "Could not verify the backup key. Check the key and enable its Management permission.",
+        "backupKeyLabel": "Backup management key (optional)",
+        "backupKeyMismatch": "The backup key must belong to this GPT-GOD account."
       },
       "midcode": {
         "guidance": "An API key reads balance, usage statistics, keys and invite details, and can create keys, reorder their groups and delete them; it stays valid long-term. The site console login credential is saved alongside it for session-scoped account reads; it expires when the session ends, so sign in again and detect again to refresh it while the saved key keeps working.",
@@ -484,7 +492,8 @@
     "openLdohSiteList": "Open LDOH site list",
     "openrouterBootstrap": "Create an OpenRouter Management Key",
     "openrouterBootstrapInfo": "This action creates a new Management Key in OpenRouter, then uses it to detect and fill in the account details.",
-    "reDetectInfo": "If credentials or site protocol change, sign in to the same account and select Re-detect. A different account never replaces this setup."
+    "reDetectInfo": "If credentials or site protocol change, sign in to the same account and select “{{action}}”. A different account never replaces this setup.",
+    "refreshBrowserSession": "Sign in to the site in an open tab. Connecting can renew the website session once."
   },
   "login": {
     "automaticRecovery": "Automatically recover login",
@@ -596,7 +605,8 @@
     "creatingOpenRouterManagementKey": "Creating OpenRouter Management Key...",
     "detecting": "Detecting...",
     "manualAdd": "Manual Add",
-    "reDetect": "Re-detect"
+    "reDetect": "Re-detect",
+    "refreshBrowserSession": "Refresh and connect browser session"
   },
   "nanoGptCredentials": {
     "eventHistoryUnsupported": "NanoGPT provides aggregate usage only, not individual usage-history records.",
@@ -662,8 +672,8 @@
       "description": "After applying this setup, this account will switch from {{fromType}} to {{targetType}}.",
       "title": "Review the site protocol change"
     },
-    "preHint": "Re-detect refreshes this draft from the signed-in session. A site protocol change is offered only after verifying the same account.",
-    "preHintMissingSavedUserId": "This account has no saved User ID. Re-detect will keep its site type until you save a User ID.",
+    "preHint": "Select “{{action}}” to update this draft from your signed-in session. A site protocol change is offered only after verifying the same account.",
+    "preHintMissingSavedUserId": "This account has no saved User ID. “{{action}}” will keep its site type until you save a User ID.",
     "preservedAssets": "Balance history, tags, notes, exchange rate, and automatic check-in settings stay unchanged.",
     "saveAndMigrate": "Save & migrate",
     "saved_identity_missing": {
@@ -708,6 +718,7 @@
     },
     "browserCookieSession": "Uses the browser session for this site. Cookie import is optional. If the session expires or the browser signs into another account, sign into the saved account again and refresh.",
     "browserCookieSessionOnly": "Uses this browser’s current site login. Sign into the saved account on the site, then retry. Imported Cookies are not supported.",
+    "browserSessionRequiresChromium": "Choose Manual Add and enter your Luna dashboard Access Token. To use your signed-in Luna session, open this extension in Chrome or Edge.",
     "cookieWarning": "Prefer access tokens. Cookie auth requires importing a session cookie, and it may expire/renew and stop working, requiring re-import; for multiple accounts on the same site, import a session cookie per account. Use only when necessary.",
     "currentLoginAlreadyAdded": "Current login already added",
     "editNow": "Edit Now",

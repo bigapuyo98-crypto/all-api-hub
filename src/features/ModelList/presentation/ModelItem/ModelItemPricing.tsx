@@ -42,6 +42,7 @@ import {
   normalizePublishedSchedule,
   type PublishedPricing,
 } from "~/services/modelPricing/publishedPricing"
+import { hasNativeRequestPrice } from "~/services/models/modelDisplayFacts"
 import {
   formatPriceCompact,
   isTokenBillingType,
@@ -57,6 +58,7 @@ interface ModelItemPricingProps {
   sourceLabel?: string
   groupPriceNotice?: boolean
   usesCardDisclosure?: boolean
+  preview?: React.ComponentProps<typeof ModelPublishedPricing>["preview"]
   model: ModelPricing
   calculatedPrice: CalculatedPrice
   publishedSchedule?: PublishedPricing["schedule"]
@@ -154,6 +156,13 @@ export function resolveUnavailablePriceReason(
       : undefined)
 
   if (
+    sourceUnavailableReason ===
+      MODEL_UNAVAILABLE_PRICE_REASONS.OFFICIAL_PRICE_MISSING &&
+    hasNativeRequestPrice(model.presentation)
+  )
+    return undefined
+
+  if (
     isModelPriceUnavailable(model) ||
     (calculatedPrice.kind === CALCULATED_PRICE_KINDS.UNAVAILABLE &&
       (calculatedPrice.reason !== undefined ||
@@ -246,6 +255,7 @@ const ModelItemPricingContent: React.FC<ModelItemPricingProps> = ({
   groupSelectionScope = MODEL_LIST_GROUP_SELECTION_SCOPES.SINGLE_SOURCE,
   groupPriceNotice,
   usesCardDisclosure = false,
+  preview,
   sourceLabel,
 }) => {
   const { t } = useTranslation("modelList")
@@ -343,6 +353,13 @@ const ModelItemPricingContent: React.FC<ModelItemPricingProps> = ({
   )
   const hasPriceEvidence =
     model.price_metadata?.precision === MODEL_PRICE_PRECISION_KINDS.ESTIMATED
+  const showsReferencePricing =
+    model.pricingPlan?.source?.rulesUnavailable === true ||
+    Boolean(
+      model.pricingPlan?.issues.some(
+        (issue) => issue.code === PRICING_ISSUE_CODES.UNSUPPORTED_RULE,
+      ),
+    )
 
   if (
     calculatedPrice.isComparisonActive === false &&
@@ -358,15 +375,18 @@ const ModelItemPricingContent: React.FC<ModelItemPricingProps> = ({
       <ModelPublishedPricing
         pricing={calculatedPrice.publishedPricing}
         schedule={publishedSchedule}
+        preview={preview}
         metadata={priceMeta}
         exchangeRate={exchangeRate}
         priceDisplay={priceDisplay}
         isAvailableForUser={isAvailableForUser}
         pricePrecision={model.price_metadata?.precision}
+        isReferencePrice={showsReferencePricing}
         sourceLabel={sourceLabel}
         effectiveGroup={effectiveGroup}
         isRouteOffer={isRouteOffer}
         tiersDisplayedInDrawer={usesCardDisclosure}
+        compactRequestPrice={hasNativeRequestPrice(model.presentation)}
       />
     )
 
@@ -397,6 +417,7 @@ const ModelItemPricingContent: React.FC<ModelItemPricingProps> = ({
         sourceLabel={sourceLabel}
         effectiveGroup={effectiveGroup}
         pricePrecision={model.price_metadata?.precision}
+        isReferencePrice={showsReferencePricing}
       />
     )
 
@@ -406,26 +427,41 @@ const ModelItemPricingContent: React.FC<ModelItemPricingProps> = ({
   const nativePrices = nativeRates ? projectTokenPrices(nativeRates) : undefined
   if (nativePrices && calculatedPrice.isComparisonActive !== true) {
     return (
-      <div className="flex flex-wrap items-center gap-3">
-        <PriceView
-          prices={nativePrices.prices}
-          sourceCurrency={nativePrices.currency}
-          exchangeRate={exchangeRate}
-          priceDisplay={priceDisplay}
-          tokenBillingType={true}
-          isAvailableForUser={isAvailableForUser}
-          formatPriceCompact={formatPriceCompact}
-        />
-        {priceEvidence}
-        {priceDisplay?.target &&
-          nativePrices.currency !== priceDisplay.target &&
-          !!exchangeRate &&
-          exchangeRate > 0 &&
-          Number.isFinite(exchangeRate) && (
-            <ModelPriceEvidenceBadge
-              kind={MODEL_PRICE_EVIDENCE_KINDS.CONVERTED}
-            />
+      <div className="space-y-density-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <PriceView
+            prices={nativePrices.prices}
+            sourceCurrency={nativePrices.currency}
+            exchangeRate={exchangeRate}
+            priceDisplay={priceDisplay}
+            tokenBillingType={true}
+            isAvailableForUser={isAvailableForUser}
+            formatPriceCompact={formatPriceCompact}
+          />
+          {showsReferencePricing && (
+            <Badge
+              variant="warning"
+              title={t("unavailablePriceReasons.pricingRulesUnavailable")}
+            >
+              {t("referencePrice")}
+            </Badge>
           )}
+          {priceEvidence}
+          {priceDisplay?.target &&
+            nativePrices.currency !== priceDisplay.target &&
+            !!exchangeRate &&
+            exchangeRate > 0 &&
+            Number.isFinite(exchangeRate) && (
+              <ModelPriceEvidenceBadge
+                kind={MODEL_PRICE_EVIDENCE_KINDS.CONVERTED}
+              />
+            )}
+        </div>
+        {showsReferencePricing && (
+          <p className="text-xs text-muted-foreground">
+            {t("unavailablePriceReasons.pricingRulesUnavailable")}
+          </p>
+        )}
       </div>
     )
   }

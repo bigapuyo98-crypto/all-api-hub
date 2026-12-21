@@ -284,6 +284,7 @@
         "desc": "Beim Aktualisieren des Kontos wird nur der heutige Check-in-Status geprüft und angezeigt. Es wird kein Check-in durchgeführt.",
         "disabled": "Diese Website hat den Check-in derzeit nicht aktiviert; der automatische Check-in ist pausiert.",
         "label": "Keine bestätigte integrierte Check-in-Methode",
+        "manualOnly": "Öffne über die Kontoliste die Aufgabenseite der Website, um manuell einzuchecken.",
         "pending": "Eine mögliche Check-in-Methode ist vorhanden. Erneut erkennen, um die Unterstützung dieser Bereitstellung zu bestätigen.",
         "unavailable": "Der heutige Check-in-Status ist vorübergehend nicht verfügbar. Die ausgewählte Methode und die automatische Ausführung bleiben erhalten; versuchen Sie es erneut oder melden Sie sich wieder an.",
         "unknown": "Die Check-in-Methode konnte noch nicht bestätigt werden. Erkennen Sie sie erneut oder tragen Sie unten den Check-in-API-Pfad ein, wenn die Website diesen Endpunkt geändert hat.",
@@ -341,6 +342,13 @@
         "failed": "Der Schlüssel konnte nicht automatisch erstellt werden. Erstelle ihn auf der Seite API Keys und füge ihn hier ein.",
         "label": "Verwaltungsschlüssel für mich erstellen",
         "unconfirmed": "Der Schlüssel wurde möglicherweise erstellt, konnte aber nicht ausgelesen werden. Prüfe zuerst die Seite API Keys."
+      },
+      "gptgod": {
+        "backupKeyHelp": "Aktivieren Sie die Verwaltungsberechtigung des Schlüssels und fügen Sie ihn hier ein. Er kann Guthaben und Einladungslink abrufen, wenn die Browsersitzung abläuft. Leeren Sie das Feld, um die Verknüpfung zu entfernen.",
+        "backupKeyInUse": "Guthaben mit dem Ersatzschlüssel aktualisiert. Melden Sie sich für Check-ins und die Schlüsselverwaltung bei GPT-GOD an.",
+        "backupKeyInvalid": "Der Ersatzschlüssel konnte nicht geprüft werden. Prüfen Sie den Schlüssel und aktivieren Sie seine Verwaltungsberechtigung.",
+        "backupKeyLabel": "Ersatzschlüssel mit Verwaltungsrechten (optional)",
+        "backupKeyMismatch": "Der Ersatzschlüssel muss zu diesem GPT-GOD-Konto gehören."
       },
       "midcode": {
         "guidance": "Ein API-Schlüssel liest Guthaben, Nutzungsstatistiken, Schlüssel und Einladungsdaten und kann Schlüssel anlegen, ihre Gruppen neu ordnen und löschen; er bleibt dauerhaft gültig. Der Konsolen-Anmeldezugang der Website wird zusätzlich für sitzungsgebundene Kontolesevorgänge gespeichert; er läuft mit der Sitzung ab, daher erneut anmelden und erkennen, während der gespeicherte Schlüssel weiter funktioniert.",
@@ -484,7 +492,8 @@
     "openLdohSiteList": "LDOH-Website-Liste öffnen",
     "openrouterBootstrap": "OpenRouter-Verwaltungsschlüssel erstellen",
     "openrouterBootstrapInfo": "Diese Aktion erstellt einen neuen OpenRouter-Verwaltungsschlüssel und verwendet ihn dann zum Erkennen und Ausfüllen der Kontodetails.",
-    "reDetectInfo": "Melde dich bei Änderungen an Zugangsdaten oder Website-Protokoll beim selben Konto an und wähle „Erneut erkennen“. Ein anderes Konto ersetzt diese Einrichtung nicht."
+    "reDetectInfo": "Melde dich bei Änderungen an Zugangsdaten oder Website-Protokoll beim selben Konto an und wähle „{{action}}“. Ein anderes Konto ersetzt diese Einrichtung nicht.",
+    "refreshBrowserSession": "Melde dich in einem geöffneten Tab bei der Website an. Beim Verbinden kann die Website-Sitzung einmal erneuert werden."
   },
   "login": {
     "automaticRecovery": "Anmeldung automatisch wiederherstellen",
@@ -596,7 +605,8 @@
     "creatingOpenRouterManagementKey": "OpenRouter-Verwaltungsschlüssel wird erstellt...",
     "detecting": "Wird erkannt...",
     "manualAdd": "Manuell hinzufügen",
-    "reDetect": "Erneut erkennen"
+    "reDetect": "Erneut erkennen",
+    "refreshBrowserSession": "Browsersitzung aktualisieren und verbinden"
   },
   "nanoGptCredentials": {
     "eventHistoryUnsupported": "NanoGPT stellt nur aggregierte Nutzungsdaten bereit, keine einzelnen Nutzungsverlaufseinträge.",
@@ -662,8 +672,8 @@
       "description": "Nach dem Anwenden dieser Konfiguration wechselt dieses Konto von {{fromType}} zu {{targetType}}.",
       "title": "Änderung des Website-Protokolls prüfen"
     },
-    "preHint": "Mit „Erneut erkennen“ wird dieser Entwurf anhand der aktuellen Anmeldung aktualisiert. Ein Protokollwechsel wird erst nach Bestätigung desselben Kontos angeboten.",
-    "preHintMissingSavedUserId": "Für dieses Konto ist keine Benutzer-ID gespeichert. Bis eine Benutzer-ID gespeichert ist, behält „Erneut erkennen“ den aktuellen Site-Typ bei.",
+    "preHint": "Mit „{{action}}“ wird dieser Entwurf anhand der aktuellen Anmeldung aktualisiert. Ein Protokollwechsel wird erst nach Bestätigung desselben Kontos angeboten.",
+    "preHintMissingSavedUserId": "Für dieses Konto ist keine Benutzer-ID gespeichert. Bis eine Benutzer-ID gespeichert ist, behält „{{action}}“ den aktuellen Site-Typ bei.",
     "preservedAssets": "Kontoverlauf, Tags, Notizen, Wechselkurs und automatische Check-in-Einstellungen bleiben erhalten.",
     "saveAndMigrate": "Speichern und migrieren",
     "saved_identity_missing": {
@@ -708,6 +718,7 @@
     },
     "browserCookieSession": "Verwendet die Browsersitzung dieser Website. Der Cookie-Import ist optional. Wenn die Sitzung abläuft oder im Browser ein anderes Konto angemeldet wird, melden Sie sich erneut mit dem gespeicherten Konto an und aktualisieren Sie es.",
     "browserCookieSessionOnly": "Verwendet die aktuelle Anmeldung dieser Website in diesem Browser. Melden Sie sich auf der Website mit dem gespeicherten Konto an und versuchen Sie es erneut. Importierte Cookies werden nicht unterstützt.",
+    "browserSessionRequiresChromium": "Wähle „Manuell hinzufügen“ und gib das Zugriffstoken deines Luna-Dashboards ein. Um deine angemeldete Luna-Sitzung zu verwenden, öffne diese Erweiterung in Chrome oder Edge.",
     "cookieWarning": "Bevorzugen Sie Zugriffstoken. Die Cookie-Authentifizierung erfordert den Import eines Sitzungscookies. Das Cookie kann ablaufen oder erneuert werden und dadurch ungültig werden, sodass es erneut importiert werden muss. Importieren Sie für mehrere Konten auf derselben Website jeweils ein Sitzungscookie. Verwenden Sie diese Methode nur bei Bedarf.",
     "currentLoginAlreadyAdded": "Aktueller Login bereits hinzugefügt",
     "editNow": "Jetzt bearbeiten",

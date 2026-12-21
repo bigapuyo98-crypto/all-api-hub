@@ -492,6 +492,8 @@
       "actions": {
         "save": "Salvar chave"
       },
+      "adminPermission": "Permissão de administrador",
+      "adminPermissionHelp": "Permite que esta chave use endpoints de administração, como a opção «Admin Permission» do console. Fica desativada por padrão; ative apenas se esta chave precisar desses controles.",
       "aimlapi": {
         "allowedModels": "Modelos permitidos",
         "allowedModelsHelp": "Pesquise modelos por nome ou ID. Deixe vazio para permitir todos.",
@@ -705,6 +707,10 @@
         "weeklyTokens": "Limite semanal de tokens de entrada",
         "zdr": "Sem retenção de dados",
         "zdrPolicy": "Roteamento de privacidade"
+      },
+      "nofxone": {
+        "createUnavailable": "O All API Hub pode ler as chaves da NofxOne, mas não pode criá-las aqui. Gerencie as chaves no console da NofxOne.",
+        "pointsQuota": "Limite de pontos"
       },
       "novita": {
         "allEnabled": "Todos os modelos habilitados",
